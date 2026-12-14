@@ -183,38 +183,63 @@
                                    FontWeight="Bold"
                                    Foreground="#172033"/>
 
-                        <TextBlock x:Name="ScanStatusText"
-                                   Grid.Row="1"
-                                   Text="Todavía no se realizó ningún análisis."
-                                   Foreground="#718096"
-                                   Margin="0,8,0,14"/>
+                        <StackPanel Grid.Row="1" Margin="0,8,0,14">
+
+                            <TextBlock x:Name="ScanStatusText"
+                                    Text="Todavía no se realizó ningún análisis."
+                                    Foreground="#718096"/>
+
+                            <TextBlock x:Name="SelectionStatusText"
+                                    Text="Selección: 0 archivos · 0 B (solo revisión)"
+                                    Foreground="#2563EB"
+                                    FontWeight="SemiBold"
+                                    Margin="0,6,0,0"/>
+
+                        </StackPanel>
+
 
                         <ListView x:Name="FilesListView"
-                                  Grid.Row="2"
-                                  Height="320"
-                                  BorderThickness="0"
-                                  Background="White">
+                                Grid.Row="2"
+                                Height="320"
+                                SelectionMode="Extended"
+                                SelectionChanged="FilesListView_SelectionChanged"
+                                BorderThickness="0"
+                                Background="White">
 
                             <ListView.View>
                                 <GridView>
+
                                     <GridViewColumn Header="Archivo"
                                                     DisplayMemberBinding="{Binding Name}"
-                                                    Width="260"/>
+                                                    Width="220"/>
 
                                     <GridViewColumn Header="Ubicación"
                                                     DisplayMemberBinding="{Binding Location}"
-                                                    Width="180"/>
+                                                    Width="170"/>
+
+                                    <GridViewColumn Header="Ruta completa"
+                                                    Width="430">
+                                        <GridViewColumn.CellTemplate>
+                                            <DataTemplate>
+                                                <TextBlock Text="{Binding FullPath}"
+                                                        ToolTip="{Binding FullPath}"
+                                                        TextTrimming="CharacterEllipsis"/>
+                                            </DataTemplate>
+                                        </GridViewColumn.CellTemplate>
+                                    </GridViewColumn>
 
                                     <GridViewColumn Header="Tamaño"
                                                     DisplayMemberBinding="{Binding Size}"
-                                                    Width="120"/>
+                                                    Width="110"/>
 
                                     <GridViewColumn Header="Modificado"
                                                     DisplayMemberBinding="{Binding Modified}"
-                                                    Width="180"/>
+                                                    Width="160"/>
+
                                 </GridView>
                             </ListView.View>
                         </ListView>
+
                     </Grid>
                 </Border>
 

@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Windows;
+using System.Windows.Controls;
 
 using TempCleaner.Core.Models;
 using TempCleaner.Core.Services;
@@ -69,10 +70,11 @@ public partial class MainWindow : Window
         AnalyzeButton.Content = "Analizando...";
 
         FilesListView.ItemsSource = null;
-
         FilesCountText.Text = "—";
         TotalSizeText.Text = "—";
         IssuesCountText.Text = "—";
+        SelectionStatusText.Text =
+            "Selección: 0 archivos · 0 B (solo revisión)";
 
         ScanStatusText.Text =
             "Analizando las ubicaciones temporales...";
@@ -97,6 +99,8 @@ public partial class MainWindow : Window
                 .Select(file => new FileRow(
                     file.Name,
                     file.LocationName,
+                    file.FullPath,
+                    file.SizeBytes,
                     FormatBytes(file.SizeBytes),
                     file.LastModifiedUtc
                         .ToLocalTime()
@@ -116,10 +120,13 @@ public partial class MainWindow : Window
                 ScanStatusText.Text +=
                     $" Se registraron {result.IssueCount:N0} incidencias.";
             }
+
+            UpdateSelectionSummary();
         }
         catch (Exception ex)
         {
-            ScanStatusText.Text = "No se pudo completar el análisis.";
+            ScanStatusText.Text =
+                "No se pudo completar el análisis.";
 
             MessageBox.Show(
                 $"Ocurrió un error durante el análisis:\n\n{ex.Message}",
@@ -133,6 +140,28 @@ public partial class MainWindow : Window
             AnalyzeButton.IsEnabled = true;
             AnalyzeButton.Content = "Analizar temporales";
         }
+    }
+
+    private void FilesListView_SelectionChanged(
+        object sender,
+        SelectionChangedEventArgs e)
+    {
+        UpdateSelectionSummary();
+    }
+
+    private void UpdateSelectionSummary()
+    {
+        var selectedFiles = FilesListView.SelectedItems
+            .Cast<FileRow>()
+            .ToList();
+
+        long selectedSize = selectedFiles.Sum(
+            file => file.SizeBytes
+        );
+
+        SelectionStatusText.Text =
+            $"Selección: {selectedFiles.Count:N0} archivos · " +
+            $"{FormatBytes(selectedSize)} (solo revisión)";
     }
 
     private static string FormatBytes(long bytes)
@@ -161,6 +190,8 @@ public partial class MainWindow : Window
     private sealed record FileRow(
         string Name,
         string Location,
+        string FullPath,
+        long SizeBytes,
         string Size,
         string Modified
     );
