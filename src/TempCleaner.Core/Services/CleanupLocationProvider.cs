@@ -2,7 +2,7 @@ using TempCleaner.Core.Models;
 
 namespace TempCleaner.Core.Services;
 
-public sealed class CleanupLocationProvider
+public sealed class CleanupLocationProvider : ICleanupLocationProvider
 {
     public IReadOnlyList<ScanLocation> GetAvailableLocations()
     {
