@@ -22,6 +22,11 @@ public sealed class CleanupAnalysisServiceTests
 
             await File.WriteAllTextAsync(filePath, "12345");
 
+            File.SetLastWriteTimeUtc(
+                filePath,
+                DateTime.UtcNow.AddDays(-10)
+            );
+
             var locations = new List<ScanLocation>
             {
                 new("Carpeta de prueba", rootPath)
@@ -33,14 +38,27 @@ public sealed class CleanupAnalysisServiceTests
 
             var service = new CleanupAnalysisService(
                 provider,
-                scanner
+                scanner,
+                new CleanupClassifier()
             );
 
-            ScanResult result = await service.AnalyzeAsync();
+            CleanupAnalysisReport result =
+                await service.AnalyzeAsync();
 
             Assert.Equal(1, result.TotalFiles);
             Assert.Equal(5, result.TotalSizeBytes);
             Assert.Empty(result.Issues);
+
+            Assert.Single(result.ClassifiedFiles);
+
+            Assert.Equal(
+                CleanupCategory.PotentialCandidate,
+                result.ClassifiedFiles[0].Category
+            );
+
+            Assert.Equal(1, result.PotentialCandidateCount);
+
+            Assert.Equal(5, result.PotentialCandidateSizeBytes);
         }
         finally
         {

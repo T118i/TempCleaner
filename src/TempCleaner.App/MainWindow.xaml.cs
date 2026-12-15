@@ -21,7 +21,8 @@ public partial class MainWindow : Window
 
         _analysisService = new CleanupAnalysisService(
             new CleanupLocationProvider(),
-            new TempScanner()
+            new TempScanner(),
+            new CleanupClassifier()
         );
 
         RefreshDrives();
@@ -81,7 +82,7 @@ public partial class MainWindow : Window
 
         try
         {
-            ScanResult result =
+            CleanupAnalysisReport result =
                 await _analysisService.AnalyzeAsync();
 
             FilesCountText.Text =
