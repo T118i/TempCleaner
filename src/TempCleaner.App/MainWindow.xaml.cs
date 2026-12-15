@@ -15,6 +15,7 @@ public partial class MainWindow : Window
 {
     private readonly CleanupAnalysisService _analysisService;
     private readonly CleanupValidationService _validationService;
+    private readonly CleanupPlanService _planService;
 
     public MainWindow()
     {
@@ -31,6 +32,10 @@ public partial class MainWindow : Window
         _validationService = new CleanupValidationService(
             locationProvider,
             new CleanupValidator()
+        );
+
+        _planService = new CleanupPlanService(
+            _validationService
         );
 
         RefreshDrives();
@@ -79,6 +84,8 @@ public partial class MainWindow : Window
     {
         AnalyzeButton.IsEnabled = false;
         ValidateSelectedButton.IsEnabled = false;
+        SimulateCleanupButton.IsEnabled = false;
+
         AnalyzeButton.Content = "Analizando...";
 
         FilesListView.ItemsSource = null;
@@ -100,7 +107,10 @@ public partial class MainWindow : Window
             "Selección: 0 archivos · 0 B";
 
         ValidationStatusText.Text =
-            "Los resultados todavía no fueron validados.";
+            "Todavía no se validaron archivos.";
+
+        PlanStatusText.Text =
+            "Todavía no se realizó una simulación.";
 
         ScanStatusText.Text =
             "Analizando las ubicaciones temporales...";
@@ -110,6 +120,7 @@ public partial class MainWindow : Window
             CleanupAnalysisReport result =
                 await _analysisService.AnalyzeAsync();
 
+            // RESUMEN GENERAL
             FilesCountText.Text =
                 result.TotalFiles.ToString("N0");
 
@@ -119,24 +130,28 @@ public partial class MainWindow : Window
             IssuesCountText.Text =
                 result.IssueCount.ToString("N0");
 
+            // CANDIDATOS
             PotentialCandidateCountText.Text =
                 result.PotentialCandidateCount.ToString("N0");
 
             PotentialCandidateSizeText.Text =
                 FormatBytes(result.PotentialCandidateSizeBytes);
 
+            // REVISION
             ReviewRequiredCountText.Text =
                 result.ReviewRequiredCount.ToString("N0");
 
             ReviewRequiredSizeText.Text =
                 FormatBytes(result.ReviewRequiredSizeBytes);
 
+            // PROTEGIDOS
             ProtectedCountText.Text =
                 result.ProtectedCount.ToString("N0");
 
             ProtectedSizeText.Text =
                 FormatBytes(result.ProtectedSizeBytes);
 
+            // TABLA
             var rows = result.ClassifiedFiles
                 .OrderByDescending(item => item.File.SizeBytes)
                 .Take(250)
@@ -186,32 +201,25 @@ public partial class MainWindow : Window
         {
             AnalyzeButton.IsEnabled = true;
             AnalyzeButton.Content = "Analizar temporales";
+
+            UpdateActionButtons();
         }
     }
 
-    // VALIDAR ARCHIVOS SELECCIONADOS
+    // VALIDAR SELECCION
     private async void ValidateSelectedButton_Click(
         object sender,
         RoutedEventArgs e)
     {
-        var selectedRows = FilesListView.SelectedItems
-            .Cast<FileRow>()
-            .ToList();
+        var selectedRows = GetSelectedRows();
 
         if (selectedRows.Count == 0)
         {
-            MessageBox.Show(
-                "Seleccioná al menos un archivo para validar.",
-                "TempCleaner",
-                MessageBoxButton.OK,
-                MessageBoxImage.Information
-            );
-
+            ShowNoSelectionMessage();
             return;
         }
 
-        AnalyzeButton.IsEnabled = false;
-        ValidateSelectedButton.IsEnabled = false;
+        SetBusy(true);
 
         ValidationStatusText.Text =
             $"Validando {selectedRows.Count:N0} archivos...";
@@ -223,51 +231,10 @@ public partial class MainWindow : Window
                     selectedRows.Select(row => row.ClassifiedFile)
                 );
 
-            var validationByPath = results.ToDictionary(
-                item => item.ClassifiedFile.File.FullPath,
-                StringComparer.OrdinalIgnoreCase
+            ApplyValidationResults(
+                results,
+                selectedRows.Select(row => row.FullPath)
             );
-
-            var selectedPaths = selectedRows
-                .Select(row => row.FullPath)
-                .ToHashSet(StringComparer.OrdinalIgnoreCase);
-
-            var updatedRows = FilesListView.Items
-                .Cast<FileRow>()
-                .Select(row =>
-                {
-                    if (!validationByPath.TryGetValue(
-                        row.FullPath,
-                        out ValidatedFile? validated))
-                    {
-                        return row;
-                    }
-
-                    bool eligible =
-                        validated.ValidationResult.IsEligibleForConfirmation;
-
-                    return row with
-                    {
-                        ValidationStatus = eligible
-                            ? "Aprobó comprobaciones"
-                            : "Rechazado",
-
-                        ValidationReason =
-                            validated.ValidationResult.Reason
-                    };
-                })
-                .ToList();
-
-            FilesListView.ItemsSource = updatedRows;
-
-            // Restaurar la selección anterior.
-            foreach (FileRow row in FilesListView.Items)
-            {
-                if (selectedPaths.Contains(row.FullPath))
-                {
-                    FilesListView.SelectedItems.Add(row);
-                }
-            }
 
             int approvedCount = results.Count(
                 item => item.ValidationResult.IsEligibleForConfirmation
@@ -280,9 +247,7 @@ public partial class MainWindow : Window
                 $"las comprobaciones y {rejectedCount:N0} fueron rechazados.";
 
             ValidationStatusText.Text +=
-                " Esto no autoriza todavía la eliminación.";
-
-            UpdateSelectionSummary();
+                " Esto no autoriza la eliminación.";
         }
         catch (Exception ex)
         {
@@ -298,11 +263,176 @@ public partial class MainWindow : Window
         }
         finally
         {
-            AnalyzeButton.IsEnabled = true;
-
-            ValidateSelectedButton.IsEnabled =
-                FilesListView.SelectedItems.Count > 0;
+            SetBusy(false);
         }
+    }
+
+    // SIMULAR LIMPIEZA
+    private async void SimulateCleanupButton_Click(
+        object sender,
+        RoutedEventArgs e)
+    {
+        var selectedRows = GetSelectedRows();
+
+        if (selectedRows.Count == 0)
+        {
+            ShowNoSelectionMessage();
+            return;
+        }
+
+        SetBusy(true);
+
+        PlanStatusText.Text =
+            $"Preparando simulación para {selectedRows.Count:N0} archivos...";
+
+        try
+        {
+            CleanupPlan plan =
+                await _planService.CreateDryRunAsync(
+                    selectedRows.Select(row => row.ClassifiedFile)
+                );
+
+            // Actualizar las filas con las validaciones realizadas
+            // durante la creación del plan.
+            ApplyValidationResults(
+                plan.Items,
+                selectedRows.Select(row => row.FullPath)
+            );
+
+            ValidationStatusText.Text =
+                $"Validación de simulación: " +
+                $"{plan.EligibleCount:N0} aprobados y " +
+                $"{plan.RejectedCount:N0} rechazados.";
+
+            string estimatedSize =
+                FormatBytes(plan.EstimatedBytes);
+
+            PlanStatusText.Text =
+                $"Simulación completada: {plan.EligibleCount:N0} " +
+                $"aprobados, {plan.RejectedCount:N0} rechazados. " +
+                $"Espacio estimado: {estimatedSize}.";
+
+            string summary =
+                "SIMULACIÓN DE LIMPIEZA\n\n" +
+                $"Archivos seleccionados: {plan.SelectedCount:N0}\n" +
+                $"Archivos aprobados: {plan.EligibleCount:N0}\n" +
+                $"Archivos rechazados: {plan.RejectedCount:N0}\n\n" +
+                $"Espacio estimado: {estimatedSize}\n\n" +
+                "Esta operación fue solamente una simulación.\n" +
+                "No se eliminó ningún archivo.";
+
+            MessageBox.Show(
+                summary,
+                "TempCleaner - Dry Run",
+                MessageBoxButton.OK,
+                MessageBoxImage.Information
+            );
+        }
+        catch (Exception ex)
+        {
+            PlanStatusText.Text =
+                "No se pudo completar la simulación.";
+
+            MessageBox.Show(
+                $"Error durante la simulación:\n\n{ex.Message}",
+                "TempCleaner",
+                MessageBoxButton.OK,
+                MessageBoxImage.Error
+            );
+        }
+        finally
+        {
+            SetBusy(false);
+        }
+    }
+
+    // APLICAR RESULTADOS DE VALIDACION A LA TABLA
+    private void ApplyValidationResults(
+        IEnumerable<ValidatedFile> validationResults,
+        IEnumerable<string> selectedPaths)
+    {
+        var validationByPath = validationResults.ToDictionary(
+            item => item.ClassifiedFile.File.FullPath,
+            StringComparer.OrdinalIgnoreCase
+        );
+
+        var selectedPathSet = selectedPaths.ToHashSet(
+            StringComparer.OrdinalIgnoreCase
+        );
+
+        var updatedRows = FilesListView.Items
+            .Cast<FileRow>()
+            .Select(row =>
+            {
+                if (!validationByPath.TryGetValue(
+                    row.FullPath,
+                    out ValidatedFile? validated))
+                {
+                    return row;
+                }
+
+                bool eligible =
+                    validated.ValidationResult.IsEligibleForConfirmation;
+
+                return row with
+                {
+                    ValidationStatus = eligible
+                        ? "Aprobó comprobaciones"
+                        : "Rechazado",
+
+                    ValidationReason =
+                        validated.ValidationResult.Reason
+                };
+            })
+            .ToList();
+
+        FilesListView.ItemsSource = updatedRows;
+
+        // Restaurar la selección.
+        foreach (FileRow row in FilesListView.Items)
+        {
+            if (selectedPathSet.Contains(row.FullPath))
+            {
+                FilesListView.SelectedItems.Add(row);
+            }
+        }
+
+        UpdateSelectionSummary();
+    }
+
+    // OBTENER FILAS SELECCIONADAS
+    private List<FileRow> GetSelectedRows()
+    {
+        return FilesListView.SelectedItems
+            .Cast<FileRow>()
+            .ToList();
+    }
+
+    // CONTROLAR BOTONES
+    private void SetBusy(bool isBusy)
+    {
+        AnalyzeButton.IsEnabled = !isBusy;
+        ValidateSelectedButton.IsEnabled = false;
+        SimulateCleanupButton.IsEnabled = false;
+
+        if (isBusy)
+        {
+            AnalyzeButton.Content = "Procesando...";
+        }
+        else
+        {
+            AnalyzeButton.Content = "Analizar temporales";
+            UpdateActionButtons();
+        }
+    }
+
+    private void UpdateActionButtons()
+    {
+        bool hasSelection =
+            FilesListView.SelectedItems.Count > 0;
+
+        ValidateSelectedButton.IsEnabled = hasSelection;
+        SimulateCleanupButton.IsEnabled = hasSelection;
     }
 
     // CAMBIO DE SELECCION
@@ -311,17 +441,13 @@ public partial class MainWindow : Window
         SelectionChangedEventArgs e)
     {
         UpdateSelectionSummary();
-
-        ValidateSelectedButton.IsEnabled =
-            FilesListView.SelectedItems.Count > 0;
+        UpdateActionButtons();
     }
 
     // RESUMEN DE SELECCION
     private void UpdateSelectionSummary()
     {
-        var selectedFiles = FilesListView.SelectedItems
-            .Cast<FileRow>()
-            .ToList();
+        var selectedFiles = GetSelectedRows();
 
         long selectedSize = selectedFiles.Sum(
             file => file.SizeBytes
@@ -330,6 +456,16 @@ public partial class MainWindow : Window
         SelectionStatusText.Text =
             $"Selección: {selectedFiles.Count:N0} archivos · " +
             $"{FormatBytes(selectedSize)}";
+    }
+
+    private void ShowNoSelectionMessage()
+    {
+        MessageBox.Show(
+            "Seleccioná al menos un archivo para continuar.",
+            "TempCleaner",
+            MessageBoxButton.OK,
+            MessageBoxImage.Information
+        );
     }
 
     // TRADUCIR CATEGORIAS

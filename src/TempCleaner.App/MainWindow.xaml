@@ -11,6 +11,7 @@
         Background="#F3F5F9">
 
     <Window.Resources>
+
         <SolidColorBrush x:Key="AccentBrush" Color="#2563EB"/>
 
         <Style x:Key="CardStyle" TargetType="Border">
@@ -29,6 +30,7 @@
             <Setter Property="FontSize" Value="13"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
             <Setter Property="Cursor" Value="Hand"/>
+
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
@@ -43,19 +45,29 @@
             </Setter>
         </Style>
 
-        <Style x:Key="SecondaryButtonStyle"
+        <Style x:Key="ValidationButtonStyle"
                TargetType="Button"
                BasedOn="{StaticResource PrimaryButtonStyle}">
             <Setter Property="Background" Value="#0F766E"/>
         </Style>
+
+        <Style x:Key="SimulationButtonStyle"
+               TargetType="Button"
+               BasedOn="{StaticResource PrimaryButtonStyle}">
+            <Setter Property="Background" Value="#475569"/>
+        </Style>
+
     </Window.Resources>
 
     <Grid Background="#F3F5F9">
+
         <ScrollViewer VerticalScrollBarVisibility="Auto">
+
             <StackPanel Margin="26">
 
-                <!-- HEADER -->
+                <!-- ENCABEZADO -->
                 <Grid Margin="0,0,0,24">
+
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*"/>
                         <ColumnDefinition Width="Auto"/>
@@ -77,17 +89,25 @@
                                 Orientation="Horizontal"
                                 VerticalAlignment="Center">
 
-                        <Button x:Name="ValidateSelectedButton"
-                                Content="Validar selección"
-                                Style="{StaticResource SecondaryButtonStyle}"
-                                IsEnabled="False"
-                                Margin="0,0,10,0"
-                                Click="ValidateSelectedButton_Click"/>
-
                         <Button x:Name="AnalyzeButton"
                                 Content="Analizar temporales"
                                 Style="{StaticResource PrimaryButtonStyle}"
+                                Margin="0,0,8,0"
                                 Click="AnalyzeButton_Click"/>
+
+                        <Button x:Name="ValidateSelectedButton"
+                                Content="Validar selección"
+                                Style="{StaticResource ValidationButtonStyle}"
+                                IsEnabled="False"
+                                Margin="0,0,8,0"
+                                Click="ValidateSelectedButton_Click"/>
+
+                        <Button x:Name="SimulateCleanupButton"
+                                Content="Simular limpieza"
+                                Style="{StaticResource SimulationButtonStyle}"
+                                IsEnabled="False"
+                                Click="SimulateCleanupButton_Click"/>
+
                     </StackPanel>
                 </Grid>
 
@@ -151,6 +171,7 @@
                         Margin="0,0,0,18">
 
                     <StackPanel>
+
                         <TextBlock Text="Unidades de almacenamiento"
                                    FontSize="18"
                                    FontWeight="Bold"
@@ -164,6 +185,7 @@
 
                             <ListView.View>
                                 <GridView>
+
                                     <GridViewColumn Header="Unidad"
                                                     DisplayMemberBinding="{Binding Name}"
                                                     Width="140"/>
@@ -179,17 +201,20 @@
                                     <GridViewColumn Header="Capacidad total"
                                                     DisplayMemberBinding="{Binding Total}"
                                                     Width="180"/>
+
                                 </GridView>
                             </ListView.View>
+
                         </ListView>
                     </StackPanel>
                 </Border>
 
-                <!-- RESULTADOS -->
+                <!-- ANALISIS -->
                 <Border Style="{StaticResource CardStyle}"
                         Margin="0,0,0,18">
 
                     <Grid>
+
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto"/>
                             <RowDefinition Height="Auto"/>
@@ -202,7 +227,7 @@
                                    FontWeight="Bold"
                                    Foreground="#172033"/>
 
-                        <!-- ESTADO -->
+                        <!-- ESTADOS -->
                         <StackPanel Grid.Row="1"
                                     Margin="0,10,0,14">
 
@@ -219,17 +244,26 @@
                             <TextBlock x:Name="ValidationStatusText"
                                        Text="Todavía no se validaron archivos."
                                        Foreground="#718096"
-                                       TextWrapping="Wrap"
-                                       Margin="0,6,0,0"/>
+                                       Margin="0,6,0,0"
+                                       TextWrapping="Wrap"/>
+
+                            <TextBlock x:Name="PlanStatusText"
+                                       Text="Todavía no se realizó una simulación."
+                                       Foreground="#475569"
+                                       FontWeight="SemiBold"
+                                       Margin="0,6,0,0"
+                                       TextWrapping="Wrap"/>
+
                         </StackPanel>
 
-                        <!-- CLASIFICACIONES -->
+                        <!-- CATEGORIAS -->
                         <UniformGrid Grid.Row="2"
                                      Columns="3"
                                      Margin="0,0,0,14">
 
                             <Border Style="{StaticResource CardStyle}"
                                     Margin="0,0,10,0">
+
                                 <StackPanel>
                                     <TextBlock Text="CANDIDATOS POTENCIALES"
                                                FontSize="11"
@@ -248,10 +282,12 @@
                                                FontSize="13"
                                                Foreground="#718096"/>
                                 </StackPanel>
+
                             </Border>
 
                             <Border Style="{StaticResource CardStyle}"
                                     Margin="0,0,10,0">
+
                                 <StackPanel>
                                     <TextBlock Text="REQUIEREN REVISIÓN"
                                                FontSize="11"
@@ -270,9 +306,11 @@
                                                FontSize="13"
                                                Foreground="#718096"/>
                                 </StackPanel>
+
                             </Border>
 
                             <Border Style="{StaticResource CardStyle}">
+
                                 <StackPanel>
                                     <TextBlock Text="ARCHIVOS PROTEGIDOS"
                                                FontSize="11"
@@ -291,10 +329,12 @@
                                                FontSize="13"
                                                Foreground="#718096"/>
                                 </StackPanel>
+
                             </Border>
+
                         </UniformGrid>
 
-                        <!-- TABLA -->
+                        <!-- TABLA DE RESULTADOS -->
                         <ListView x:Name="FilesListView"
                                   Grid.Row="3"
                                   Height="400"
@@ -333,6 +373,7 @@
 
                                     <GridViewColumn Header="Ruta completa"
                                                     Width="300">
+
                                         <GridViewColumn.CellTemplate>
                                             <DataTemplate>
                                                 <TextBlock Text="{Binding FullPath}"
@@ -340,6 +381,7 @@
                                                            TextTrimming="CharacterEllipsis"/>
                                             </DataTemplate>
                                         </GridViewColumn.CellTemplate>
+
                                     </GridViewColumn>
 
                                     <GridViewColumn Header="Tamaño"
@@ -352,10 +394,13 @@
 
                                 </GridView>
                             </ListView.View>
+
                         </ListView>
+
                     </Grid>
                 </Border>
 
+                <!-- PIE -->
                 <TextBlock Text="TempCleaner | Windows Cleanup Utility"
                            HorizontalAlignment="Center"
                            Foreground="#A0AEC0"
