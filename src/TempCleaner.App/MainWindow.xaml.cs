@@ -28,6 +28,7 @@ public partial class MainWindow : Window
         RefreshDrives();
     }
 
+    // DETECTAR UNIDADES DE ALMACENAMIENTO
     private void RefreshDrives()
     {
         var drives = new List<DriveRow>();
@@ -63,6 +64,7 @@ public partial class MainWindow : Window
         DrivesListView.ItemsSource = drives;
     }
 
+    // EJECUTAR ANALISIS
     private async void AnalyzeButton_Click(
         object sender,
         RoutedEventArgs e)
@@ -71,9 +73,20 @@ public partial class MainWindow : Window
         AnalyzeButton.Content = "Analizando...";
 
         FilesListView.ItemsSource = null;
+
         FilesCountText.Text = "—";
         TotalSizeText.Text = "—";
         IssuesCountText.Text = "—";
+
+        PotentialCandidateCountText.Text = "—";
+        PotentialCandidateSizeText.Text = "—";
+
+        ReviewRequiredCountText.Text = "—";
+        ReviewRequiredSizeText.Text = "—";
+
+        ProtectedCountText.Text = "—";
+        ProtectedSizeText.Text = "—";
+
         SelectionStatusText.Text =
             "Selección: 0 archivos · 0 B (solo revisión)";
 
@@ -85,6 +98,7 @@ public partial class MainWindow : Window
             CleanupAnalysisReport result =
                 await _analysisService.AnalyzeAsync();
 
+            // RESUMEN GENERAL
             FilesCountText.Text =
                 result.TotalFiles.ToString("N0");
 
@@ -94,16 +108,40 @@ public partial class MainWindow : Window
             IssuesCountText.Text =
                 result.IssueCount.ToString("N0");
 
-            var rows = result.Files
-                .OrderByDescending(file => file.SizeBytes)
+            // CANDIDATOS POTENCIALES
+            PotentialCandidateCountText.Text =
+                result.PotentialCandidateCount.ToString("N0");
+
+            PotentialCandidateSizeText.Text =
+                FormatBytes(result.PotentialCandidateSizeBytes);
+
+            // REQUIEREN REVISION
+            ReviewRequiredCountText.Text =
+                result.ReviewRequiredCount.ToString("N0");
+
+            ReviewRequiredSizeText.Text =
+                FormatBytes(result.ReviewRequiredSizeBytes);
+
+            // ARCHIVOS PROTEGIDOS
+            ProtectedCountText.Text =
+                result.ProtectedCount.ToString("N0");
+
+            ProtectedSizeText.Text =
+                FormatBytes(result.ProtectedSizeBytes);
+
+            // CONSTRUIR TABLA DE ARCHIVOS
+            var rows = result.ClassifiedFiles
+                .OrderByDescending(item => item.File.SizeBytes)
                 .Take(250)
-                .Select(file => new FileRow(
-                    file.Name,
-                    file.LocationName,
-                    file.FullPath,
-                    file.SizeBytes,
-                    FormatBytes(file.SizeBytes),
-                    file.LastModifiedUtc
+                .Select(item => new FileRow(
+                    item.File.Name,
+                    GetCategoryLabel(item.Category),
+                    item.Reason,
+                    item.File.LocationName,
+                    item.File.FullPath,
+                    item.File.SizeBytes,
+                    FormatBytes(item.File.SizeBytes),
+                    item.File.LastModifiedUtc
                         .ToLocalTime()
                         .ToString("g")
                 ))
@@ -111,6 +149,7 @@ public partial class MainWindow : Window
 
             FilesListView.ItemsSource = rows;
 
+            // ESTADO FINAL
             ScanStatusText.Text =
                 $"Análisis completado. Se encontraron " +
                 $"{result.TotalFiles:N0} archivos. " +
@@ -143,6 +182,7 @@ public partial class MainWindow : Window
         }
     }
 
+    // ACTUALIZAR SELECCION DE ARCHIVOS
     private void FilesListView_SelectionChanged(
         object sender,
         SelectionChangedEventArgs e)
@@ -165,6 +205,26 @@ public partial class MainWindow : Window
             $"{FormatBytes(selectedSize)} (solo revisión)";
     }
 
+    // TRADUCIR CATEGORIAS
+    private static string GetCategoryLabel(
+        CleanupCategory category)
+    {
+        return category switch
+        {
+            CleanupCategory.PotentialCandidate =>
+                "Candidato potencial",
+
+            CleanupCategory.ReviewRequired =>
+                "Requiere revisión",
+
+            CleanupCategory.Protected =>
+                "Protegido",
+
+            _ => "Desconocido"
+        };
+    }
+
+    // FORMATEAR TAMAÑOS
     private static string FormatBytes(long bytes)
     {
         string[] sizes = { "B", "KB", "MB", "GB", "TB" };
@@ -181,6 +241,7 @@ public partial class MainWindow : Window
         return $"{size:0.##} {sizes[order]}";
     }
 
+    // MODELO DE UNIDADES
     private sealed record DriveRow(
         string Name,
         string Type,
@@ -188,8 +249,11 @@ public partial class MainWindow : Window
         string Total
     );
 
+    // MODELO DE ARCHIVOS
     private sealed record FileRow(
         string Name,
+        string Category,
+        string Reason,
         string Location,
         string FullPath,
         long SizeBytes,

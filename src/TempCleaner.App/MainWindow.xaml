@@ -3,10 +3,10 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="TempCleaner"
-        Height="780"
-        Width="1180"
-        MinHeight="650"
-        MinWidth="900"
+        Height="850"
+        Width="1250"
+        MinHeight="680"
+        MinWidth="950"
         WindowStartupLocation="CenterScreen"
         Background="#F3F5F9">
 
@@ -75,7 +75,7 @@
                             Click="AnalyzeButton_Click"/>
                 </Grid>
 
-                <!-- TARJETAS DE INFORMACIÓN -->
+                <!-- RESUMEN GENERAL -->
                 <UniformGrid Columns="3" Margin="0,0,0,18">
 
                     <Border Style="{StaticResource CardStyle}"
@@ -130,7 +130,7 @@
 
                 </UniformGrid>
 
-                <!-- UNIDADES -->
+                <!-- UNIDADES DE ALMACENAMIENTO -->
                 <Border Style="{StaticResource CardStyle}"
                         Margin="0,0,0,18">
 
@@ -148,6 +148,7 @@
 
                             <ListView.View>
                                 <GridView>
+
                                     <GridViewColumn Header="Unidad"
                                                     DisplayMemberBinding="{Binding Name}"
                                                     Width="140"/>
@@ -163,78 +164,176 @@
                                     <GridViewColumn Header="Capacidad total"
                                                     DisplayMemberBinding="{Binding Total}"
                                                     Width="180"/>
+
                                 </GridView>
                             </ListView.View>
                         </ListView>
                     </StackPanel>
                 </Border>
 
-                <!-- RESULTADOS -->
-                <Border Style="{StaticResource CardStyle}">
+                <!-- RESULTADOS DEL ANÁLISIS -->
+                <Border Style="{StaticResource CardStyle}"
+                        Margin="0,0,0,18">
+
                     <Grid>
                         <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
                             <RowDefinition Height="Auto"/>
                             <RowDefinition Height="Auto"/>
                             <RowDefinition Height="*"/>
                         </Grid.RowDefinitions>
 
-                        <TextBlock Text="Archivos analizados"
+                        <TextBlock Text="Análisis de archivos"
                                    FontSize="18"
                                    FontWeight="Bold"
                                    Foreground="#172033"/>
 
-                        <StackPanel Grid.Row="1" Margin="0,8,0,14">
+                        <!-- ESTADO Y SELECCIÓN -->
+                        <StackPanel Grid.Row="1"
+                                    Margin="0,8,0,14">
 
                             <TextBlock x:Name="ScanStatusText"
-                                    Text="Todavía no se realizó ningún análisis."
-                                    Foreground="#718096"/>
+                                       Text="Todavía no se realizó ningún análisis."
+                                       Foreground="#718096"/>
 
                             <TextBlock x:Name="SelectionStatusText"
-                                    Text="Selección: 0 archivos · 0 B (solo revisión)"
-                                    Foreground="#2563EB"
-                                    FontWeight="SemiBold"
-                                    Margin="0,6,0,0"/>
+                                       Text="Selección: 0 archivos · 0 B (solo revisión)"
+                                       Foreground="#2563EB"
+                                       FontWeight="SemiBold"
+                                       Margin="0,6,0,0"/>
 
                         </StackPanel>
 
+                        <!-- CLASIFICACIONES -->
+                        <UniformGrid Grid.Row="2"
+                                     Columns="3"
+                                     Margin="0,0,0,14">
 
+                            <!-- CANDIDATOS -->
+                            <Border Style="{StaticResource CardStyle}"
+                                    Margin="0,0,10,0">
+
+                                <StackPanel>
+                                    <TextBlock Text="CANDIDATOS POTENCIALES"
+                                               FontSize="11"
+                                               FontWeight="SemiBold"
+                                               Foreground="#15803D"/>
+
+                                    <TextBlock x:Name="PotentialCandidateCountText"
+                                               Text="—"
+                                               FontSize="27"
+                                               FontWeight="Bold"
+                                               Foreground="#15803D"
+                                               Margin="0,8,0,0"/>
+
+                                    <TextBlock x:Name="PotentialCandidateSizeText"
+                                               Text="—"
+                                               FontSize="13"
+                                               Foreground="#718096"/>
+                                </StackPanel>
+
+                            </Border>
+
+                            <!-- REQUIEREN REVISION -->
+                            <Border Style="{StaticResource CardStyle}"
+                                    Margin="0,0,10,0">
+
+                                <StackPanel>
+                                    <TextBlock Text="REQUIEREN REVISION"
+                                               FontSize="11"
+                                               FontWeight="SemiBold"
+                                               Foreground="#B45309"/>
+
+                                    <TextBlock x:Name="ReviewRequiredCountText"
+                                               Text="—"
+                                               FontSize="27"
+                                               FontWeight="Bold"
+                                               Foreground="#B45309"
+                                               Margin="0,8,0,0"/>
+
+                                    <TextBlock x:Name="ReviewRequiredSizeText"
+                                               Text="—"
+                                               FontSize="13"
+                                               Foreground="#718096"/>
+                                </StackPanel>
+
+                            </Border>
+
+                            <!-- PROTEGIDOS -->
+                            <Border Style="{StaticResource CardStyle}">
+
+                                <StackPanel>
+                                    <TextBlock Text="ARCHIVOS PROTEGIDOS"
+                                               FontSize="11"
+                                               FontWeight="SemiBold"
+                                               Foreground="#B91C1C"/>
+
+                                    <TextBlock x:Name="ProtectedCountText"
+                                               Text="—"
+                                               FontSize="27"
+                                               FontWeight="Bold"
+                                               Foreground="#B91C1C"
+                                               Margin="0,8,0,0"/>
+
+                                    <TextBlock x:Name="ProtectedSizeText"
+                                               Text="—"
+                                               FontSize="13"
+                                               Foreground="#718096"/>
+                                </StackPanel>
+
+                            </Border>
+
+                        </UniformGrid>
+
+                        <!-- TABLA DE ARCHIVOS -->
                         <ListView x:Name="FilesListView"
-                                Grid.Row="2"
-                                Height="320"
-                                SelectionMode="Extended"
-                                SelectionChanged="FilesListView_SelectionChanged"
-                                BorderThickness="0"
-                                Background="White">
+                                  Grid.Row="3"
+                                  Height="380"
+                                  SelectionMode="Extended"
+                                  SelectionChanged="FilesListView_SelectionChanged"
+                                  ScrollViewer.HorizontalScrollBarVisibility="Auto"
+                                  BorderThickness="0"
+                                  Background="White">
 
                             <ListView.View>
                                 <GridView>
 
                                     <GridViewColumn Header="Archivo"
                                                     DisplayMemberBinding="{Binding Name}"
-                                                    Width="220"/>
+                                                    Width="160"/>
+
+                                    <GridViewColumn Header="Clasificación"
+                                                    DisplayMemberBinding="{Binding Category}"
+                                                    Width="150"/>
+
+                                    <GridViewColumn Header="Motivo"
+                                                    DisplayMemberBinding="{Binding Reason}"
+                                                    Width="300"/>
 
                                     <GridViewColumn Header="Ubicación"
                                                     DisplayMemberBinding="{Binding Location}"
-                                                    Width="170"/>
+                                                    Width="150"/>
 
                                     <GridViewColumn Header="Ruta completa"
-                                                    Width="430">
+                                                    Width="300">
+
                                         <GridViewColumn.CellTemplate>
                                             <DataTemplate>
                                                 <TextBlock Text="{Binding FullPath}"
-                                                        ToolTip="{Binding FullPath}"
-                                                        TextTrimming="CharacterEllipsis"/>
+                                                           ToolTip="{Binding FullPath}"
+                                                           TextTrimming="CharacterEllipsis"/>
                                             </DataTemplate>
                                         </GridViewColumn.CellTemplate>
+
                                     </GridViewColumn>
 
                                     <GridViewColumn Header="Tamaño"
                                                     DisplayMemberBinding="{Binding Size}"
-                                                    Width="110"/>
+                                                    Width="100"/>
 
                                     <GridViewColumn Header="Modificado"
                                                     DisplayMemberBinding="{Binding Modified}"
-                                                    Width="160"/>
+                                                    Width="140"/>
 
                                 </GridView>
                             </ListView.View>
@@ -243,6 +342,7 @@
                     </Grid>
                 </Border>
 
+                <!-- PIE DE PAGINA -->
                 <TextBlock Text="TempCleaner | Windows Cleanup Utility"
                            HorizontalAlignment="Center"
                            Foreground="#A0AEC0"
