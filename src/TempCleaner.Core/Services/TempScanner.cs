@@ -140,12 +140,40 @@ public sealed class TempScanner
                                 continue;
                             }
 
+                            long sizeBytes = fileInfo.Length;
+
+                            DateTime lastModifiedUtc = fileInfo.LastWriteTimeUtc;
+
+                            FileIdentity? identity = null;
+
+                            // Windows: obtener los metadatos desde el mismo identificador.
+                            if (OperatingSystem.IsWindows())
+                            {
+                                WindowsFileSnapshot? snapshot =
+                                    WindowsFileIdentityReader.TryRead(fullPath);
+
+                                if (snapshot is null)
+                                {
+                                    issues.Add(new ScanIssue(
+                                        fullPath,
+                                        "No se pudo capturar la identidad del archivo. Se omitió por seguridad."
+                                    ));
+
+                                    continue;
+                                }
+
+                                sizeBytes = snapshot.SizeBytes;
+                                lastModifiedUtc = snapshot.LastWriteTimeUtc;
+                                identity = snapshot.Identity;
+                            }
+
                             files.Add(new ScannedFile(
                                 fullPath,
                                 fileInfo.Name,
                                 location.Name,
-                                fileInfo.Length,
-                                fileInfo.LastWriteTimeUtc
+                                sizeBytes,
+                                lastModifiedUtc,
+                                identity
                             ));
                         }
                         catch (Exception ex) when (IsRecoverable(ex))

@@ -5,5 +5,6 @@ public sealed record ScannedFile(
     string Name,
     string LocationName,
     long SizeBytes,
-    DateTime LastModifiedUtc
+    DateTime LastModifiedUtc,
+    FileIdentity? Identity = null
 );

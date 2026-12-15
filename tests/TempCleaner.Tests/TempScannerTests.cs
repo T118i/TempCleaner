@@ -74,4 +74,59 @@ public sealed class TempScannerTests
         Assert.Empty(result.Files);
         Assert.Single(result.Issues);
     }
+
+    [Fact]
+    public async Task ScanAsync_CapturesFileIdentityOnWindows()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        string rootPath = Path.Combine(
+            Path.GetTempPath(),
+            $"TempCleaner.Identity.{Guid.NewGuid():N}"
+        );
+
+        Directory.CreateDirectory(rootPath);
+
+        try
+        {
+            string filePath = Path.Combine(rootPath, "identity.tmp");
+
+            await File.WriteAllTextAsync(
+                filePath,
+                "identity test content"
+            );
+
+            var scanner = new TempScanner();
+
+            var locations = new[]
+            {
+                new ScanLocation("Identity Test", rootPath)
+            };
+
+            ScanResult result = await scanner.ScanAsync(locations);
+
+            ScannedFile file = Assert.Single(result.Files);
+
+            Assert.NotNull(file.Identity);
+
+            Assert.True(file.Identity!.LinkCount >= 1);
+
+            Assert.True(file.Identity.FileIndex != 0);
+
+            Assert.Equal(
+                new FileInfo(filePath).Length,
+                file.SizeBytes
+            );
+        }
+        finally
+        {
+            if (Directory.Exists(rootPath))
+            {
+                Directory.Delete(rootPath, recursive: true);
+            }
+        }
+    }
 }
