@@ -16,6 +16,7 @@ public partial class MainWindow : Window
     private readonly CleanupAnalysisService _analysisService;
     private readonly CleanupValidationService _validationService;
     private readonly CleanupPlanService _planService;
+    private readonly CleanupExecutionService _executionService;
 
     public MainWindow()
     {
@@ -36,6 +37,13 @@ public partial class MainWindow : Window
 
         _planService = new CleanupPlanService(
             _validationService
+        );
+
+        var auditLog = new JsonLinesCleanupAuditLog();
+
+        _executionService = new CleanupExecutionService(
+            new WindowsFileDeletionStrategy(locationProvider),
+            auditLog
         );
 
         RefreshDrives();
@@ -85,6 +93,7 @@ public partial class MainWindow : Window
         AnalyzeButton.IsEnabled = false;
         ValidateSelectedButton.IsEnabled = false;
         SimulateCleanupButton.IsEnabled = false;
+        CleanSelectedButton.IsEnabled = false;
 
         AnalyzeButton.Content = "Analizando...";
 
@@ -346,6 +355,137 @@ public partial class MainWindow : Window
         }
     }
 
+
+    private async void CleanSelectedButton_Click(
+        object sender,
+        RoutedEventArgs e)
+    {
+        var selectedRows = GetSelectedRows();
+
+        if (selectedRows.Count == 0)
+        {
+            ShowNoSelectionMessage();
+            return;
+        }
+
+        SetBusy(true);
+
+        try
+        {
+            PlanStatusText.Text =
+                "Revalidando archivos antes de preparar la limpieza...";
+
+            // Crear un plan nuevo. No reutilizar validaciones antiguas.
+            CleanupPlan plan =
+                await _planService.CreateDryRunAsync(
+                    selectedRows.Select(row => row.ClassifiedFile)
+                );
+
+            ApplyValidationResults(
+                plan.Items,
+                selectedRows.Select(row => row.FullPath)
+            );
+
+            if (plan.EligibleCount == 0)
+            {
+                PlanStatusText.Text =
+                    "No hay archivos que hayan superado las validaciones.";
+
+                MessageBox.Show(
+                    "Ningún archivo seleccionado está autorizado para continuar.",
+                    "TempCleaner",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Information
+                );
+
+                return;
+            }
+
+            string estimatedSize = FormatBytes(plan.EstimatedBytes);
+
+            string confirmationMessage =
+                "VAS A INICIAR UNA LIMPIEZA REAL\n\n" +
+                $"Archivos seleccionados: {plan.SelectedCount:N0}\n" +
+                $"Archivos candidatos aprobados: {plan.EligibleCount:N0}\n" +
+                $"Archivos rechazados: {plan.RejectedCount:N0}\n\n" +
+                $"Tamaño estimado de los archivos: {estimatedSize}\n\n" +
+                "Los archivos aprobados se marcarán para eliminación.\n" +
+                "Esta operación no se puede deshacer desde TempCleaner.\n\n" +
+                "¿Confirmás que querés continuar?";
+
+            MessageBoxResult confirmation = MessageBox.Show(
+                confirmationMessage,
+                "Confirmar limpieza real",
+                MessageBoxButton.YesNo,
+                MessageBoxImage.Warning
+            );
+
+            if (confirmation != MessageBoxResult.Yes)
+            {
+                PlanStatusText.Text =
+                    "Limpieza cancelada. No se intentó eliminar ningún archivo.";
+
+                return;
+            }
+
+            PlanStatusText.Text =
+                "Ejecutando limpieza y registrando las operaciones...";
+
+            CleanupExecutionReport report =
+                await _executionService.ExecuteAsync(
+                    plan,
+                    userConfirmed: true
+                );
+
+            ApplyExecutionResults(
+                report,
+                selectedRows.Select(row => row.FullPath)
+            );
+
+            PlanStatusText.Text =
+                $"Operación terminada: {report.DeletedCount} eliminados, " +
+                $"{report.RejectedCount} rechazados y " +
+                $"{report.FailedCount} errores.";
+
+            string reportMessage =
+                "INFORME DE LIMPIEZA\n\n" +
+                $"Marcados para eliminación: {report.DeletedCount:N0}\n" +
+                $"Rechazados: {report.RejectedCount:N0}\n" +
+                $"Errores: {report.FailedCount:N0}\n" +
+                $"Cancelados: {report.CancelledCount:N0}\n\n" +
+                $"Tamaño de archivos marcados: {FormatBytes(report.DeletedBytes)}\n\n" +
+                "El espacio recuperado real puede diferir del tamaño estimado.";
+
+            MessageBox.Show(
+                reportMessage,
+                "TempCleaner - Informe de limpieza",
+                MessageBoxButton.OK,
+                report.FailedCount > 0
+                    ? MessageBoxImage.Warning
+                    : MessageBoxImage.Information
+            );
+
+            FilesListView.UnselectAll();
+        }
+        catch (Exception ex)
+        {
+            PlanStatusText.Text =
+                "No se pudo completar la limpieza.";
+
+            MessageBox.Show(
+                $"Error durante la limpieza:\n\n{ex.Message}",
+                "TempCleaner",
+                MessageBoxButton.OK,
+                MessageBoxImage.Error
+            );
+        }
+        finally
+        {
+            SetBusy(false);
+        }
+    }
+
+
     // APLICAR RESULTADOS DE VALIDACION A LA TABLA
     private void ApplyValidationResults(
         IEnumerable<ValidatedFile> validationResults,
@@ -400,6 +540,63 @@ public partial class MainWindow : Window
         UpdateSelectionSummary();
     }
 
+
+    private void ApplyExecutionResults(
+        CleanupExecutionReport report,
+        IEnumerable<string> selectedPaths)
+    {
+        var resultsByPath = report.Items.ToDictionary(
+            item => item.FullPath,
+            StringComparer.OrdinalIgnoreCase
+        );
+
+        var selectedPathSet = selectedPaths.ToHashSet(
+            StringComparer.OrdinalIgnoreCase
+        );
+
+        var updatedRows = FilesListView.Items
+            .Cast<FileRow>()
+            .Select(row =>
+            {
+                if (!resultsByPath.TryGetValue(
+                    row.FullPath,
+                    out CleanupExecutionItemResult? result))
+                {
+                    return row;
+                }
+
+                string status = result.Status switch
+                {
+                    CleanupExecutionStatus.Deleted => "Marcado para eliminación",
+                    CleanupExecutionStatus.Rejected => "Rechazado",
+                    CleanupExecutionStatus.Failed => "Error",
+                    CleanupExecutionStatus.NotConfirmed => "No confirmado",
+                    CleanupExecutionStatus.Cancelled => "Cancelado",
+                    _ => "Desconocido"
+                };
+
+                return row with
+                {
+                    ValidationStatus = status,
+                    ValidationReason = result.Message
+                };
+            })
+            .ToList();
+
+        FilesListView.ItemsSource = updatedRows;
+
+        foreach (FileRow row in FilesListView.Items)
+        {
+            if (selectedPathSet.Contains(row.FullPath))
+            {
+                FilesListView.SelectedItems.Add(row);
+            }
+        }
+
+        UpdateSelectionSummary();
+    }
+
+
     // OBTENER FILAS SELECCIONADAS
     private List<FileRow> GetSelectedRows()
     {
@@ -414,6 +611,7 @@ public partial class MainWindow : Window
         AnalyzeButton.IsEnabled = !isBusy;
         ValidateSelectedButton.IsEnabled = false;
         SimulateCleanupButton.IsEnabled = false;
+        CleanSelectedButton.IsEnabled = false;
 
         if (isBusy)
         {
@@ -431,8 +629,16 @@ public partial class MainWindow : Window
         bool hasSelection =
             FilesListView.SelectedItems.Count > 0;
 
+        bool hasPotentialCandidate = FilesListView.SelectedItems
+            .Cast<FileRow>()
+            .Any(row =>
+                row.ClassifiedFile.Category ==
+                CleanupCategory.PotentialCandidate
+            );
+
         ValidateSelectedButton.IsEnabled = hasSelection;
         SimulateCleanupButton.IsEnabled = hasSelection;
+        CleanSelectedButton.IsEnabled = hasPotentialCandidate;
     }
 
     // CAMBIO DE SELECCION

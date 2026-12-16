@@ -1,4 +1,4 @@
-﻿
+
 <Window x:Class="TempCleaner.App.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -57,6 +57,12 @@
             <Setter Property="Background" Value="#475569"/>
         </Style>
 
+        <Style x:Key="CleanupButtonStyle"
+            TargetType="Button"
+            BasedOn="{StaticResource PrimaryButtonStyle}">
+            <Setter Property="Background" Value="#B91C1C"/>
+        </Style>
+
     </Window.Resources>
 
     <Grid Background="#F3F5F9">
@@ -107,6 +113,14 @@
                                 Style="{StaticResource SimulationButtonStyle}"
                                 IsEnabled="False"
                                 Click="SimulateCleanupButton_Click"/>
+
+                        <Button x:Name="CleanSelectedButton"
+                                Content="Limpiar seleccionados"
+                                Style="{StaticResource CleanupButtonStyle}"
+                                IsEnabled="False"
+                                Margin="8,0,0,0"
+                                Click="CleanSelectedButton_Click"/>
+
 
                     </StackPanel>
                 </Grid>
