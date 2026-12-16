@@ -1,3 +1,4 @@
+
 using TempCleaner.Core.Models;
 using TempCleaner.Core.Services;
 using Xunit;
@@ -22,7 +23,10 @@ public sealed class CleanupExecutionServiceTests
 
             var strategy = new FakeDeletionStrategy();
 
-            var service = new CleanupExecutionService(strategy);
+            var service = new CleanupExecutionService(
+                strategy,
+                new RecordingCleanupAuditLog()
+            );
 
             var plan = new CleanupPlan(new[] { candidate });
 
@@ -64,7 +68,10 @@ public sealed class CleanupExecutionServiceTests
 
             var strategy = new FakeDeletionStrategy();
 
-            var service = new CleanupExecutionService(strategy);
+            var service = new CleanupExecutionService(
+                strategy,
+                new RecordingCleanupAuditLog()
+            );
 
             var plan = new CleanupPlan(
                 new[] { candidate, protectedFile }
@@ -110,7 +117,10 @@ public sealed class CleanupExecutionServiceTests
                 ShouldFail = true
             };
 
-            var service = new CleanupExecutionService(strategy);
+            var service = new CleanupExecutionService(
+                strategy,
+                new RecordingCleanupAuditLog()
+            );
 
             var plan = new CleanupPlan(new[] { candidate });
 
@@ -146,7 +156,10 @@ public sealed class CleanupExecutionServiceTests
 
             var strategy = new FakeDeletionStrategy();
 
-            var service = new CleanupExecutionService(strategy);
+            var service = new CleanupExecutionService(
+                strategy,
+                new RecordingCleanupAuditLog()
+            );
 
             var plan = new CleanupPlan(new[] { candidate });
 

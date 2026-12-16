@@ -1,3 +1,4 @@
+
 using TempCleaner.Core.Models;
 
 namespace TempCleaner.Core.Services;
@@ -5,13 +6,17 @@ namespace TempCleaner.Core.Services;
 public sealed class CleanupExecutionService
 {
     private readonly IFileDeletionStrategy _deletionStrategy;
+    private readonly ICleanupAuditLog _auditLog;
 
     public CleanupExecutionService(
-        IFileDeletionStrategy deletionStrategy)
+        IFileDeletionStrategy deletionStrategy,
+        ICleanupAuditLog auditLog)
     {
         _deletionStrategy = deletionStrategy
-            ?? throw new ArgumentNullException(
-                nameof(deletionStrategy));
+            ?? throw new ArgumentNullException(nameof(deletionStrategy));
+
+        _auditLog = auditLog
+            ?? throw new ArgumentNullException(nameof(auditLog));
     }
 
     public Task<CleanupExecutionReport> ExecuteAsync(
@@ -22,11 +27,7 @@ public sealed class CleanupExecutionService
         ArgumentNullException.ThrowIfNull(plan);
 
         return Task.Run(
-            () => Execute(
-                plan,
-                userConfirmed,
-                cancellationToken
-            )
+            () => Execute(plan, userConfirmed, cancellationToken)
         );
     }
 
@@ -35,6 +36,8 @@ public sealed class CleanupExecutionService
         bool userConfirmed,
         CancellationToken cancellationToken)
     {
+        Guid operationId = Guid.NewGuid();
+
         var results = new List<CleanupExecutionItemResult>();
 
         foreach (ValidatedFile item in plan.Items)
@@ -48,7 +51,6 @@ public sealed class CleanupExecutionService
             bool passedValidation =
                 item.ValidationResult.IsEligibleForConfirmation;
 
-            // Rechazar archivos que no cumplan ambas condiciones.
             if (!isPotentialCandidate || !passedValidation)
             {
                 results.Add(CreateResult(
@@ -60,7 +62,6 @@ public sealed class CleanupExecutionService
                 continue;
             }
 
-            // Sin confirmación nunca se ejecuta la estrategia.
             if (!userConfirmed)
             {
                 results.Add(CreateResult(
@@ -72,7 +73,6 @@ public sealed class CleanupExecutionService
                 continue;
             }
 
-            // Respetar la cancelación.
             if (cancellationToken.IsCancellationRequested)
             {
                 results.Add(CreateResult(
@@ -84,32 +84,91 @@ public sealed class CleanupExecutionService
                 continue;
             }
 
+            // PRIMERO: registrar la intención.
+            var intentRecord = new CleanupAuditRecord(
+                operationId,
+                DateTime.UtcNow,
+                CleanupAuditEventType.DeleteIntent,
+                file.Name,
+                file.FullPath,
+                file.SizeBytes,
+                null,
+                "Se registró la intención. Todavía no se intentó eliminar el archivo."
+            );
+
             try
             {
-                CleanupExecutionItemResult result =
-                    _deletionStrategy.Delete(
-                        item,
-                        cancellationToken
-                    );
-
-                results.Add(result);
-            }
-            catch (OperationCanceledException)
-            {
-                results.Add(CreateResult(
-                    item,
-                    CleanupExecutionStatus.Cancelled,
-                    "La operación fue cancelada."
-                ));
+                _auditLog.Append(intentRecord);
             }
             catch (Exception ex)
             {
+                // Fail closed: no se llama a la estrategia de eliminación.
                 results.Add(CreateResult(
                     item,
                     CleanupExecutionStatus.Failed,
-                    $"Error durante la ejecución: {ex.Message}"
+                    $"No se pudo registrar la intención de eliminación. " +
+                    $"No se intentó eliminar el archivo. Detalle: {ex.Message}"
                 ));
+
+                continue;
             }
+
+            // SEGUNDO: ejecutar la operación.
+            CleanupExecutionItemResult deletionResult;
+
+            try
+            {
+                deletionResult = _deletionStrategy.Delete(
+                    item,
+                    cancellationToken
+                );
+            }
+            catch (OperationCanceledException)
+            {
+                deletionResult = CreateResult(
+                    item,
+                    CleanupExecutionStatus.Cancelled,
+                    "La operación fue cancelada."
+                );
+            }
+            catch (Exception ex)
+            {
+                deletionResult = CreateResult(
+                    item,
+                    CleanupExecutionStatus.Failed,
+                    $"Error durante la ejecución: {ex.Message}"
+                );
+            }
+
+            // TERCERO: registrar el resultado.
+            var resultRecord = new CleanupAuditRecord(
+                operationId,
+                DateTime.UtcNow,
+                CleanupAuditEventType.DeleteResult,
+                deletionResult.FileName,
+                deletionResult.FullPath,
+                deletionResult.SizeBytes,
+                deletionResult.Status,
+                deletionResult.Message
+            );
+
+            try
+            {
+                _auditLog.Append(resultRecord);
+            }
+            catch (Exception ex)
+            {
+                // No afirmar que no se eliminó: la operación ya pudo ocurrir.
+                deletionResult = deletionResult with
+                {
+                    Message =
+                        $"{deletionResult.Message} " +
+                        $"ADVERTENCIA: no se pudo guardar el resultado " +
+                        $"en el registro de auditoría: {ex.Message}"
+                };
+            }
+
+            results.Add(deletionResult);
         }
 
         return new CleanupExecutionReport(results);
