@@ -225,24 +225,120 @@
 
                                     <GridViewColumn Header="Unidad"
                                                     DisplayMemberBinding="{Binding Name}"
-                                                    Width="140"/>
+                                                    Width="100"/>
 
                                     <GridViewColumn Header="Tipo"
                                                     DisplayMemberBinding="{Binding Type}"
-                                                    Width="180"/>
+                                                    Width="120"/>
+
+                                    <GridViewColumn Header="Espacio usado"
+                                                    DisplayMemberBinding="{Binding Used}"
+                                                    Width="130"/>
 
                                     <GridViewColumn Header="Espacio libre"
                                                     DisplayMemberBinding="{Binding Free}"
-                                                    Width="180"/>
+                                                    Width="130"/>
 
                                     <GridViewColumn Header="Capacidad total"
                                                     DisplayMemberBinding="{Binding Total}"
-                                                    Width="180"/>
+                                                    Width="140"/>
+
+                                    <GridViewColumn Header="Utilización"
+                                                    Width="180">
+
+                                        <GridViewColumn.CellTemplate>
+                                            <DataTemplate>
+
+                                                <StackPanel Orientation="Horizontal"
+                                                            VerticalAlignment="Center">
+
+                                                    <ProgressBar Width="95"
+                                                                 Height="11"
+                                                                 Minimum="0"
+                                                                 Maximum="100"
+                                                                 Value="{Binding UsagePercent}"
+                                                                 Foreground="{Binding UsageBrush}"
+                                                                 VerticalAlignment="Center"/>
+
+                                                    <TextBlock Text="{Binding UsageLabel}"
+                                                               Margin="9,0,0,0"
+                                                               VerticalAlignment="Center"
+                                                               FontWeight="SemiBold"/>
+
+                                                </StackPanel>
+
+                                            </DataTemplate>
+                                        </GridViewColumn.CellTemplate>
+
+                                    </GridViewColumn>
 
                                 </GridView>
                             </ListView.View>
 
                         </ListView>
+                    </StackPanel>
+                </Border>
+
+
+                <!-- HISTORIAL DE ALMACENAMIENTO -->
+                <Border Style="{StaticResource CardStyle}"
+                        Margin="0,0,0,18">
+
+                    <StackPanel>
+
+                        <Grid Margin="0,0,0,14">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+
+                            <StackPanel>
+                                <TextBlock Text="Evolución del almacenamiento"
+                                           FontSize="18"
+                                           FontWeight="Bold"
+                                           Foreground="#172033"/>
+
+                                <TextBlock x:Name="StorageChartStatusText"
+                                           Text="Cargando mediciones..."
+                                           FontSize="12"
+                                           Foreground="#718096"
+                                           Margin="0,5,12,0"
+                                           TextWrapping="Wrap"/>
+                            </StackPanel>
+
+                            <StackPanel Grid.Column="1"
+                                        MinWidth="120">
+                                <TextBlock Text="UNIDAD"
+                                           FontSize="10"
+                                           FontWeight="SemiBold"
+                                           Foreground="#718096"
+                                           Margin="0,0,0,5"/>
+
+                                <ComboBox x:Name="StorageDriveComboBox"
+                                          MinWidth="120"
+                                          Padding="8,6"
+                                          SelectionChanged="StorageDriveComboBox_SelectionChanged"/>
+                            </StackPanel>
+                        </Grid>
+
+                        <Border Background="#FBFCFE"
+                                BorderBrush="#E5EAF1"
+                                BorderThickness="1"
+                                CornerRadius="10"
+                                Padding="8">
+
+                            <Canvas x:Name="StorageChartCanvas"
+                                    Height="300"
+                                    Background="White"
+                                    ClipToBounds="True"
+                                    SizeChanged="StorageChartCanvas_SizeChanged"/>
+                        </Border>
+
+                        <TextBlock Text="Las mediciones se guardan automáticamente al iniciar, cada 15 minutos y al actualizar el análisis."
+                                   FontSize="11"
+                                   Foreground="#94A3B8"
+                                   Margin="0,10,0,0"
+                                   TextWrapping="Wrap"/>
                     </StackPanel>
                 </Border>
 

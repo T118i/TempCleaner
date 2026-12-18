@@ -1,13 +1,15 @@
-﻿
-using System;
+﻿using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
-
 using TempCleaner.Core.Models;
 using TempCleaner.Core.Services;
+using System.Windows.Media;
+using System.Windows.Shapes;
+using System.Windows.Threading;
 
 namespace TempCleaner.App;
 
@@ -19,6 +21,9 @@ public partial class MainWindow : Window
     private readonly CleanupExecutionService _executionService;
     private readonly DemoCleanupLocationProvider _demoLocationProvider;
     private readonly CleanupHistoryService _historyService;
+    private readonly DriveStorageCaptureService _driveStorageCaptureService;
+    private readonly DriveStorageHistoryService _driveStorageHistoryService;
+    private readonly DispatcherTimer _driveStorageTimer;
 
     public MainWindow()
     {
@@ -51,7 +56,7 @@ public partial class MainWindow : Window
         // El lector utilizará exactamente la misma carpeta
         // donde se guardan los registros de auditoría.
         string? auditDirectory =
-            Path.GetDirectoryName(auditLog.LogFilePath);
+            System.IO.Path.GetDirectoryName(auditLog.LogFilePath);
 
         var auditReader = new JsonLinesCleanupAuditReader(
             auditDirectory
@@ -66,10 +71,40 @@ public partial class MainWindow : Window
             auditLog
         );
 
+        // Captura y persistencia del estado real de las unidades.
+        // Este servicio solo consulta el almacenamiento; no modifica archivos.
+        var driveStorageLog = new JsonLinesDriveStorageLog();
+
+        _driveStorageCaptureService = new DriveStorageCaptureService(
+            new SystemDriveStorageProvider(),
+            driveStorageLog
+        );
+
+        _driveStorageHistoryService = new DriveStorageHistoryService(
+            driveStorageLog
+        );
+
+        // El temporizador se ejecuta en el hilo de la interfaz WPF.
+        _driveStorageTimer = new DispatcherTimer
+        {
+            Interval = TimeSpan.FromMinutes(15)
+        };
+        _driveStorageTimer.Tick += DriveStorageTimer_Tick;
+
         RefreshDrives();
+        CaptureDriveStorageSnapshots();
+        RefreshStorageHistoryChart();
         RefreshHistory();
 
-        Closed += (_, _) => _demoLocationProvider.Dispose();
+        Closed += (_, _) =>
+        {
+            _driveStorageTimer.Stop();
+            _driveStorageTimer.Tick -= DriveStorageTimer_Tick;
+            _demoLocationProvider.Dispose();
+        };
+
+        // Primera captura realizada; iniciar las capturas periódicas.
+        _driveStorageTimer.Start();
     }
 
 
@@ -227,6 +262,7 @@ public partial class MainWindow : Window
 
 
     // DETECTAR UNIDADES
+    
     private void RefreshDrives()
     {
         var drives = new List<DriveRow>();
@@ -238,11 +274,30 @@ public partial class MainWindow : Window
                 if (!drive.IsReady)
                     continue;
 
+                long totalBytes = drive.TotalSize;
+                long freeBytes = drive.TotalFreeSpace;
+
+                if (totalBytes <= 0)
+                    continue;
+
+                long usedBytes = Math.Clamp(
+                    totalBytes - freeBytes,
+                    0,
+                    totalBytes
+                );
+
+                double usagePercent =
+                    usedBytes * 100d / totalBytes;
+
                 drives.Add(new DriveRow(
                     drive.Name,
                     drive.DriveType.ToString(),
-                    FormatBytes(drive.AvailableFreeSpace),
-                    FormatBytes(drive.TotalSize)
+                    FormatBytes(usedBytes),
+                    FormatBytes(freeBytes),
+                    FormatBytes(totalBytes),
+                    usagePercent,
+                    $"{usagePercent:0.0}%",
+                    GetDriveUsageBrush(usagePercent)
                 ));
             }
             catch (IOException)
@@ -260,6 +315,450 @@ public partial class MainWindow : Window
         }
 
         DrivesListView.ItemsSource = drives;
+    }
+
+    // HISTORIAL DE ALMACENAMIENTO
+
+    private void DriveStorageTimer_Tick(object? sender, EventArgs e)
+    {
+        CaptureDriveStorageSnapshots();
+        RefreshDrives();
+        RefreshStorageHistoryChart();
+    }
+
+    private void CaptureDriveStorageSnapshots()
+    {
+        try
+        {
+            IReadOnlyList<DriveStorageSnapshot> snapshots =
+                _driveStorageCaptureService.CaptureAndSave();
+
+            Debug.WriteLine(
+                $"TempCleaner: se guardaron {snapshots.Count} " +
+                "mediciones de almacenamiento."
+            );
+        }
+        catch (Exception ex)
+        {
+            // Un fallo al guardar el historial no debe cerrar ni bloquear la app.
+            // Se deja constancia en la salida de depuración para poder diagnosticarlo.
+            Debug.WriteLine(
+                $"TempCleaner: no se pudo guardar el historial de almacenamiento: {ex}"
+            );
+        }
+    }
+
+
+    // GRAFICO HISTORICO DE ALMACENAMIENTO
+
+    private void StorageDriveComboBox_SelectionChanged(
+        object sender,
+        SelectionChangedEventArgs e)
+    {
+        RenderStorageChart();
+    }
+
+    private void StorageChartCanvas_SizeChanged(
+        object sender,
+        SizeChangedEventArgs e)
+    {
+        RenderStorageChart();
+    }
+
+    private void RefreshStorageHistoryChart()
+    {
+        try
+        {
+            IReadOnlyList<DriveStorageSnapshot> latestSnapshots =
+                _driveStorageHistoryService.GetLatestSnapshots();
+
+            List<string> driveNames = latestSnapshots
+                .Select(snapshot => snapshot.DriveName)
+                .ToList();
+
+            string? previouslySelectedDrive =
+                StorageDriveComboBox.SelectedItem as string;
+
+            StorageDriveComboBox.ItemsSource = driveNames;
+
+            if (previouslySelectedDrive is not null &&
+                driveNames.Contains(
+                    previouslySelectedDrive,
+                    StringComparer.OrdinalIgnoreCase))
+            {
+                StorageDriveComboBox.SelectedItem = driveNames.First(
+                    name => string.Equals(
+                        name,
+                        previouslySelectedDrive,
+                        StringComparison.OrdinalIgnoreCase));
+            }
+            else
+            {
+                StorageDriveComboBox.SelectedItem = driveNames.FirstOrDefault(
+                    name => string.Equals(
+                        name,
+                        "C:\\",
+                        StringComparison.OrdinalIgnoreCase))
+                    ?? driveNames.FirstOrDefault();
+            }
+
+            if (driveNames.Count == 0)
+            {
+                StorageChartStatusText.Text =
+                    "Todavía no hay mediciones de almacenamiento.";
+
+                DrawEmptyStorageChart(
+                    "El historial aparecerá después de la primera captura.");
+                return;
+            }
+
+            RenderStorageChart();
+        }
+        catch (Exception ex)
+        {
+            StorageChartStatusText.Text =
+                $"No se pudo cargar el historial de almacenamiento: {ex.Message}";
+
+            DrawEmptyStorageChart(
+                "No fue posible leer las mediciones guardadas.");
+        }
+    }
+
+    private void RenderStorageChart()
+    {
+        if (StorageChartCanvas is null || StorageChartStatusText is null)
+            return;
+
+        if (StorageDriveComboBox.SelectedItem is not string selectedDrive)
+        {
+            DrawEmptyStorageChart(
+                "Seleccioná una unidad para consultar su historial.");
+            return;
+        }
+
+        try
+        {
+            IReadOnlyList<DriveStorageSnapshot> snapshots =
+                _driveStorageHistoryService.GetHistoryForDrive(selectedDrive);
+
+            if (snapshots.Count == 0)
+            {
+                StorageChartStatusText.Text =
+                    $"{selectedDrive} · No hay mediciones registradas.";
+
+                DrawEmptyStorageChart(
+                    "Todavía no hay datos para esta unidad.");
+                return;
+            }
+
+            DriveStorageSnapshot latest = snapshots[^1];
+
+            StorageChartStatusText.Text =
+                $"{selectedDrive} · {snapshots.Count:N0} mediciones · " +
+                $"Última captura: {latest.CapturedAtUtc.ToLocalTime():dd/MM/yyyy HH:mm} · " +
+                $"{latest.UsagePercent:0.0}% ocupado · " +
+                $"{FormatBytes(latest.FreeBytes)} libres.";
+
+            if (snapshots.Count == 1)
+            {
+                StorageChartStatusText.Text +=
+                    " Se necesita otra captura para mostrar la evolución.";
+            }
+
+            DrawStorageChart(snapshots);
+        }
+        catch (Exception ex)
+        {
+            StorageChartStatusText.Text =
+                $"No se pudo mostrar el historial: {ex.Message}";
+
+            DrawEmptyStorageChart(
+                "Ocurrió un error al preparar el gráfico.");
+        }
+    }
+
+    private void DrawStorageChart(
+        IReadOnlyList<DriveStorageSnapshot> snapshots)
+    {
+        StorageChartCanvas.Children.Clear();
+
+        double canvasWidth = StorageChartCanvas.ActualWidth;
+        double canvasHeight = StorageChartCanvas.ActualHeight;
+
+        if (canvasWidth < 320 || canvasHeight < 180)
+            return;
+
+        const double leftMargin = 76;
+        const double rightMargin = 24;
+        const double topMargin = 42;
+        const double bottomMargin = 52;
+
+        double plotWidth = canvasWidth - leftMargin - rightMargin;
+        double plotHeight = canvasHeight - topMargin - bottomMargin;
+
+        if (plotWidth <= 0 || plotHeight <= 0)
+            return;
+
+        const double bytesPerGigabyte = 1024d * 1024d * 1024d;
+
+        double largestCapacityGb = snapshots.Max(
+            snapshot => snapshot.TotalBytes / bytesPerGigabyte);
+
+        double maxGigabytes = Math.Ceiling(largestCapacityGb / 10d) * 10d;
+        if (maxGigabytes <= 0)
+            maxGigabytes = 10d;
+
+        double PlotX(int index)
+        {
+            return snapshots.Count == 1
+                ? leftMargin + plotWidth / 2d
+                : leftMargin + index * plotWidth / (snapshots.Count - 1d);
+        }
+
+        double PlotY(long bytes)
+        {
+            double gigabytes = bytes / bytesPerGigabyte;
+            double normalized = Math.Clamp(gigabytes / maxGigabytes, 0d, 1d);
+            return topMargin + plotHeight * (1d - normalized);
+        }
+
+        // Líneas de cuadrícula y etiquetas del eje vertical.
+        for (int tick = 0; tick <= 4; tick++)
+        {
+            double y = topMargin + plotHeight * tick / 4d;
+            double labelValue = maxGigabytes * (4 - tick) / 4d;
+
+            AddChartLine(
+                StorageChartCanvas,
+                leftMargin,
+                y,
+                leftMargin + plotWidth,
+                y,
+                new SolidColorBrush(Color.FromRgb(229, 234, 241)),
+                1d);
+
+            AddChartText(
+                StorageChartCanvas,
+                $"{labelValue:0.#} GB",
+                5,
+                y - 9,
+                11,
+                Brushes.SlateGray,
+                58,
+                TextAlignment.Right);
+        }
+
+        // Ejes.
+        AddChartLine(
+            StorageChartCanvas,
+            leftMargin,
+            topMargin,
+            leftMargin,
+            topMargin + plotHeight,
+            Brushes.LightSlateGray,
+            1.2d);
+
+        AddChartLine(
+            StorageChartCanvas,
+            leftMargin,
+            topMargin + plotHeight,
+            leftMargin + plotWidth,
+            topMargin + plotHeight,
+            Brushes.LightSlateGray,
+            1.2d);
+
+        var usedPoints = new PointCollection();
+        var freePoints = new PointCollection();
+
+        for (int index = 0; index < snapshots.Count; index++)
+        {
+            DriveStorageSnapshot snapshot = snapshots[index];
+            double x = PlotX(index);
+
+            usedPoints.Add(new Point(x, PlotY(snapshot.UsedBytes)));
+            freePoints.Add(new Point(x, PlotY(snapshot.FreeBytes)));
+        }
+
+        var usedLine = new Polyline
+        {
+            Points = usedPoints,
+            Stroke = Brushes.DodgerBlue,
+            StrokeThickness = 2.8d,
+            StrokeLineJoin = PenLineJoin.Round
+        };
+
+        var freeLine = new Polyline
+        {
+            Points = freePoints,
+            Stroke = Brushes.MediumSeaGreen,
+            StrokeThickness = 2.8d,
+            StrokeLineJoin = PenLineJoin.Round
+        };
+
+        StorageChartCanvas.Children.Add(usedLine);
+        StorageChartCanvas.Children.Add(freeLine);
+
+        // Marcadores para que también sea legible con una sola captura.
+        foreach (Point point in usedPoints)
+            AddChartMarker(StorageChartCanvas, point, Brushes.DodgerBlue);
+
+        foreach (Point point in freePoints)
+            AddChartMarker(StorageChartCanvas, point, Brushes.MediumSeaGreen);
+
+        // Etiquetas del eje horizontal: primera y última captura.
+        if (snapshots.Count == 1)
+        {
+            AddChartText(
+                StorageChartCanvas,
+                snapshots[0].CapturedAtUtc.ToLocalTime().ToString("dd/MM HH:mm"),
+                PlotX(0) - 55,
+                topMargin + plotHeight + 12,
+                10,
+                Brushes.SlateGray,
+                110,
+                TextAlignment.Center);
+        }
+        else
+        {
+            AddChartText(
+                StorageChartCanvas,
+                snapshots[0].CapturedAtUtc.ToLocalTime().ToString("dd/MM HH:mm"),
+                leftMargin,
+                topMargin + plotHeight + 12,
+                10,
+                Brushes.SlateGray,
+                110,
+                TextAlignment.Left);
+
+            AddChartText(
+                StorageChartCanvas,
+                snapshots[^1].CapturedAtUtc.ToLocalTime().ToString("dd/MM HH:mm"),
+                leftMargin + plotWidth - 110,
+                topMargin + plotHeight + 12,
+                10,
+                Brushes.SlateGray,
+                110,
+                TextAlignment.Right);
+        }
+
+        // Leyenda.
+        AddChartMarker(
+            StorageChartCanvas,
+            new Point(canvasWidth - 190, 17),
+            Brushes.DodgerBlue,
+            5);
+
+        AddChartText(
+            StorageChartCanvas,
+            "Ocupado",
+            canvasWidth - 180,
+            8,
+            11,
+            Brushes.SlateGray,
+            65);
+
+        AddChartMarker(
+            StorageChartCanvas,
+            new Point(canvasWidth - 95, 17),
+            Brushes.MediumSeaGreen,
+            5);
+
+        AddChartText(
+            StorageChartCanvas,
+            "Libre",
+            canvasWidth - 85,
+            8,
+            11,
+            Brushes.SlateGray,
+            60);
+    }
+
+    private void DrawEmptyStorageChart(string message)
+    {
+        StorageChartCanvas.Children.Clear();
+
+        if (StorageChartCanvas.ActualWidth < 100 ||
+            StorageChartCanvas.ActualHeight < 60)
+        {
+            return;
+        }
+
+        AddChartText(
+            StorageChartCanvas,
+            message,
+            20,
+            StorageChartCanvas.ActualHeight / 2d - 10,
+            13,
+            Brushes.SlateGray,
+            Math.Max(200, StorageChartCanvas.ActualWidth - 40),
+            TextAlignment.Center);
+    }
+
+    private static void AddChartLine(
+        Canvas canvas,
+        double x1,
+        double y1,
+        double x2,
+        double y2,
+        Brush stroke,
+        double thickness)
+    {
+        canvas.Children.Add(new Line
+        {
+            X1 = x1,
+            Y1 = y1,
+            X2 = x2,
+            Y2 = y2,
+            Stroke = stroke,
+            StrokeThickness = thickness
+        });
+    }
+
+    private static void AddChartMarker(
+        Canvas canvas,
+        Point center,
+        Brush fill,
+        double diameter = 9d)
+    {
+        var marker = new Ellipse
+        {
+            Width = diameter,
+            Height = diameter,
+            Fill = fill,
+            Stroke = Brushes.White,
+            StrokeThickness = 1.5d
+        };
+
+        Canvas.SetLeft(marker, center.X - diameter / 2d);
+        Canvas.SetTop(marker, center.Y - diameter / 2d);
+        canvas.Children.Add(marker);
+    }
+
+    private static void AddChartText(
+        Canvas canvas,
+        string text,
+        double left,
+        double top,
+        double fontSize,
+        Brush foreground,
+        double? width = null,
+        TextAlignment alignment = TextAlignment.Left)
+    {
+        var label = new TextBlock
+        {
+            Text = text,
+            FontSize = fontSize,
+            Foreground = foreground,
+            TextAlignment = alignment,
+            TextWrapping = TextWrapping.NoWrap
+        };
+
+        if (width.HasValue)
+            label.Width = width.Value;
+
+        Canvas.SetLeft(label, left);
+        Canvas.SetTop(label, top);
+        canvas.Children.Add(label);
     }
 
     // ANALIZAR ARCHIVOS
@@ -316,8 +815,10 @@ public partial class MainWindow : Window
             CleanupAnalysisReport result =
                 await _analysisService.AnalyzeAsync();
 
-            // Actualizar las unidades de almacenamiento.
+            // Actualizar las unidades y registrar una nueva medición.
             RefreshDrives();
+            CaptureDriveStorageSnapshots();
+            RefreshStorageHistoryChart();
 
             // RESUMEN GENERAL
             FilesCountText.Text =
@@ -903,6 +1404,18 @@ public partial class MainWindow : Window
         };
     }
 
+    // COLORES SEGÚN UTILIZACIÓN DEL DISCO
+    private static Brush GetDriveUsageBrush(double usagePercent)
+    {
+        if (usagePercent >= 90)
+            return Brushes.Firebrick;
+
+        if (usagePercent >= 75)
+            return Brushes.DarkOrange;
+
+        return Brushes.ForestGreen;
+    }
+
     // FORMATEAR TAMAÑOS
     private static string FormatBytes(long bytes)
     {
@@ -924,8 +1437,12 @@ public partial class MainWindow : Window
     private sealed record DriveRow(
         string Name,
         string Type,
+        string Used,
         string Free,
-        string Total
+        string Total,
+        double UsagePercent,
+        string UsageLabel,
+        Brush UsageBrush
     );
 
     // MODELO DE ARCHIVOS
