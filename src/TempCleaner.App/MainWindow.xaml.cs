@@ -17,12 +17,18 @@ public partial class MainWindow : Window
     private readonly CleanupValidationService _validationService;
     private readonly CleanupPlanService _planService;
     private readonly CleanupExecutionService _executionService;
+    private readonly DemoCleanupLocationProvider _demoLocationProvider;
 
     public MainWindow()
     {
         InitializeComponent();
 
-        var locationProvider = new CleanupLocationProvider();
+        // MODO DEMOSTRACIÓN:
+        // La aplicación solo podrá acceder a archivos de prueba.
+        _demoLocationProvider = new DemoCleanupLocationProvider();
+
+        ICleanupLocationProvider locationProvider =
+            _demoLocationProvider;
 
         _analysisService = new CleanupAnalysisService(
             locationProvider,
@@ -47,6 +53,7 @@ public partial class MainWindow : Window
         );
 
         RefreshDrives();
+        Closed += (_, _) => _demoLocationProvider.Dispose();
     }
 
     // DETECTAR UNIDADES
@@ -86,15 +93,25 @@ public partial class MainWindow : Window
     }
 
     // ANALIZAR ARCHIVOS
+
     private async void AnalyzeButton_Click(
         object sender,
         RoutedEventArgs e)
     {
-        AnalyzeButton.IsEnabled = false;
-        ValidateSelectedButton.IsEnabled = false;
-        SimulateCleanupButton.IsEnabled = false;
-        CleanSelectedButton.IsEnabled = false;
+        SetBusy(true);
 
+        try
+        {
+            await AnalyzeFilesAsync();
+        }
+        finally
+        {
+            SetBusy(false);
+        }
+    }
+
+    private async Task<bool> AnalyzeFilesAsync()
+    {
         AnalyzeButton.Content = "Analizando...";
 
         FilesListView.ItemsSource = null;
@@ -128,6 +145,9 @@ public partial class MainWindow : Window
         {
             CleanupAnalysisReport result =
                 await _analysisService.AnalyzeAsync();
+
+            // Actualizar las unidades de almacenamiento.
+            RefreshDrives();
 
             // RESUMEN GENERAL
             FilesCountText.Text =
@@ -193,6 +213,8 @@ public partial class MainWindow : Window
             }
 
             UpdateSelectionSummary();
+
+            return true;
         }
         catch (Exception ex)
         {
@@ -205,13 +227,8 @@ public partial class MainWindow : Window
                 MessageBoxButton.OK,
                 MessageBoxImage.Error
             );
-        }
-        finally
-        {
-            AnalyzeButton.IsEnabled = true;
-            AnalyzeButton.Content = "Analizar temporales";
 
-            UpdateActionButtons();
+            return false;
         }
     }
 
@@ -404,21 +421,23 @@ public partial class MainWindow : Window
             string estimatedSize = FormatBytes(plan.EstimatedBytes);
 
             string confirmationMessage =
-                "VAS A INICIAR UNA LIMPIEZA REAL\n\n" +
+                "VAS A ELIMINAR ARCHIVOS DE DEMOSTRACIÓN\n\n" +
                 $"Archivos seleccionados: {plan.SelectedCount:N0}\n" +
                 $"Archivos candidatos aprobados: {plan.EligibleCount:N0}\n" +
                 $"Archivos rechazados: {plan.RejectedCount:N0}\n\n" +
                 $"Tamaño estimado de los archivos: {estimatedSize}\n\n" +
-                "Los archivos aprobados se marcarán para eliminación.\n" +
-                "Esta operación no se puede deshacer desde TempCleaner.\n\n" +
+                "Se eliminarán únicamente archivos ficticios creados por TempCleaner.\n" +
+                "No se eliminarán archivos personales ni temporales reales de Windows.\n\n" +
+                "Esta eliminación es real y no se puede deshacer.\n\n" +
                 "¿Confirmás que querés continuar?";
 
             MessageBoxResult confirmation = MessageBox.Show(
                 confirmationMessage,
-                "Confirmar limpieza real",
+                "Confirmar eliminación de demostración",
                 MessageBoxButton.YesNo,
                 MessageBoxImage.Warning
             );
+
 
             if (confirmation != MessageBoxResult.Yes)
             {
@@ -466,6 +485,23 @@ public partial class MainWindow : Window
             );
 
             FilesListView.UnselectAll();
+
+            // Actualizar automáticamente la información después de limpiar.
+            bool analysisRefreshed = await AnalyzeFilesAsync();
+
+            if (analysisRefreshed)
+            {
+                PlanStatusText.Text =
+                    $"Limpieza completada: {report.DeletedCount:N0} eliminados. " +
+                    "La lista y el espacio disponible se actualizaron.";
+            }
+            else
+            {
+                PlanStatusText.Text =
+                    "La limpieza terminó, pero no se pudo actualizar " +
+                    "el análisis. Volvé a intentar analizar temporales.";
+            }
+
         }
         catch (Exception ex)
         {
