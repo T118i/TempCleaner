@@ -96,7 +96,17 @@ public sealed class CleanupExecutionAuditTests
 
             Assert.True(File.Exists(path));
 
-            Assert.Empty(auditLog.Records);
+            Assert.Single(auditLog.Records);
+
+            Assert.Equal(
+                CleanupAuditEventType.ItemResult,
+                auditLog.Records[0].EventType
+            );
+
+            Assert.Equal(
+                CleanupExecutionStatus.Failed,
+                auditLog.Records[0].Status
+            );
 
             Assert.Contains(
                 "No se intentó eliminar",

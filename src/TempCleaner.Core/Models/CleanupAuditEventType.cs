@@ -3,5 +3,6 @@ namespace TempCleaner.Core.Models;
 public enum CleanupAuditEventType
 {
     DeleteIntent,
-    DeleteResult
+    DeleteResult,
+    ItemResult
 }

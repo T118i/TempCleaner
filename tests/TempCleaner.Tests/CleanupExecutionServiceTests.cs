@@ -22,10 +22,11 @@ public sealed class CleanupExecutionServiceTests
             );
 
             var strategy = new FakeDeletionStrategy();
+            var auditLog = new RecordingCleanupAuditLog();
 
             var service = new CleanupExecutionService(
                 strategy,
-                new RecordingCleanupAuditLog()
+                auditLog
             );
 
             var plan = new CleanupPlan(new[] { candidate });
@@ -37,7 +38,23 @@ public sealed class CleanupExecutionServiceTests
 
             Assert.Equal(0, strategy.Calls);
             Assert.Equal(1, report.NotConfirmedCount);
-            Assert.True(File.Exists(candidate.ClassifiedFile.File.FullPath));
+
+            Assert.True(
+                File.Exists(candidate.ClassifiedFile.File.FullPath)
+            );
+
+            // Comprobar registro de auditoría.
+            Assert.Single(auditLog.Records);
+
+            Assert.Equal(
+                CleanupAuditEventType.ItemResult,
+                auditLog.Records[0].EventType
+            );
+
+            Assert.Equal(
+                CleanupExecutionStatus.NotConfirmed,
+                auditLog.Records[0].Status
+            );
         }
         finally
         {
@@ -67,10 +84,11 @@ public sealed class CleanupExecutionServiceTests
             );
 
             var strategy = new FakeDeletionStrategy();
+            var auditLog = new RecordingCleanupAuditLog();
 
             var service = new CleanupExecutionService(
                 strategy,
-                new RecordingCleanupAuditLog()
+                auditLog
             );
 
             var plan = new CleanupPlan(
@@ -86,11 +104,47 @@ public sealed class CleanupExecutionServiceTests
             Assert.Equal(1, report.DeletedCount);
             Assert.Equal(1, report.RejectedCount);
 
-            Assert.False(File.Exists(candidate.ClassifiedFile.File.FullPath));
+            Assert.False(
+                File.Exists(candidate.ClassifiedFile.File.FullPath)
+            );
 
-            Assert.True(File.Exists(protectedFile.ClassifiedFile.File.FullPath));
+            Assert.True(
+                File.Exists(protectedFile.ClassifiedFile.File.FullPath)
+            );
 
             Assert.True(report.DeletedBytes > 0);
+
+            // Comprobar los tres eventos de auditoría.
+            Assert.Equal(3, auditLog.Records.Count);
+
+            Assert.Equal(
+                CleanupAuditEventType.DeleteIntent,
+                auditLog.Records[0].EventType
+            );
+
+            Assert.Equal(
+                CleanupAuditEventType.DeleteResult,
+                auditLog.Records[1].EventType
+            );
+
+            Assert.Equal(
+                CleanupAuditEventType.ItemResult,
+                auditLog.Records[2].EventType
+            );
+
+            Assert.Equal(
+                CleanupExecutionStatus.Rejected,
+                auditLog.Records[2].Status
+            );
+
+            // Los registros deben pertenecer a la misma operación.
+            Assert.All(
+                auditLog.Records,
+                record => Assert.Equal(
+                    auditLog.Records[0].OperationId,
+                    record.OperationId
+                )
+            );
         }
         finally
         {
@@ -117,9 +171,11 @@ public sealed class CleanupExecutionServiceTests
                 ShouldFail = true
             };
 
+            var auditLog = new RecordingCleanupAuditLog();
+
             var service = new CleanupExecutionService(
                 strategy,
-                new RecordingCleanupAuditLog()
+                auditLog
             );
 
             var plan = new CleanupPlan(new[] { candidate });
@@ -129,10 +185,37 @@ public sealed class CleanupExecutionServiceTests
                 userConfirmed: true
             );
 
+            Assert.Equal(1, strategy.Calls);
             Assert.Equal(1, report.FailedCount);
             Assert.Equal(0, report.DeletedCount);
 
-            Assert.True(File.Exists(candidate.ClassifiedFile.File.FullPath));
+            // El archivo debe seguir existiendo.
+            Assert.True(
+                File.Exists(candidate.ClassifiedFile.File.FullPath)
+            );
+
+            // Deben existir dos eventos: intención y resultado fallido.
+            Assert.Equal(2, auditLog.Records.Count);
+
+            Assert.Equal(
+                CleanupAuditEventType.DeleteIntent,
+                auditLog.Records[0].EventType
+            );
+
+            Assert.Equal(
+                CleanupAuditEventType.DeleteResult,
+                auditLog.Records[1].EventType
+            );
+
+            Assert.Equal(
+                CleanupExecutionStatus.Failed,
+                auditLog.Records[1].Status
+            );
+
+            Assert.Equal(
+                auditLog.Records[0].OperationId,
+                auditLog.Records[1].OperationId
+            );
         }
         finally
         {
@@ -155,15 +238,17 @@ public sealed class CleanupExecutionServiceTests
             );
 
             var strategy = new FakeDeletionStrategy();
+            var auditLog = new RecordingCleanupAuditLog();
 
             var service = new CleanupExecutionService(
                 strategy,
-                new RecordingCleanupAuditLog()
+                auditLog
             );
 
             var plan = new CleanupPlan(new[] { candidate });
 
-            using var cancellationSource = new CancellationTokenSource();
+            using var cancellationSource =
+                new CancellationTokenSource();
 
             cancellationSource.Cancel();
 
@@ -176,7 +261,23 @@ public sealed class CleanupExecutionServiceTests
             Assert.Equal(0, strategy.Calls);
             Assert.Equal(1, report.CancelledCount);
 
-            Assert.True(File.Exists(candidate.ClassifiedFile.File.FullPath));
+            // El archivo original debe permanecer intacto.
+            Assert.True(
+                File.Exists(candidate.ClassifiedFile.File.FullPath)
+            );
+
+            // La cancelación debe quedar registrada.
+            Assert.Single(auditLog.Records);
+
+            Assert.Equal(
+                CleanupAuditEventType.ItemResult,
+                auditLog.Records[0].EventType
+            );
+
+            Assert.Equal(
+                CleanupExecutionStatus.Cancelled,
+                auditLog.Records[0].Status
+            );
         }
         finally
         {
@@ -251,7 +352,9 @@ public sealed class CleanupExecutionServiceTests
 
             if (ShouldFail)
             {
-                throw new IOException("Error simulado de eliminación.");
+                throw new IOException(
+                    "Error simulado de eliminación."
+                );
             }
 
             string path = file.ClassifiedFile.File.FullPath;

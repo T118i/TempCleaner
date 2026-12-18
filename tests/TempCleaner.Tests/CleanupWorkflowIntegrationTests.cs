@@ -206,12 +206,31 @@ public sealed class CleanupWorkflowIntegrationTests
                     userConfirmed: false
                 );
 
+
             Assert.Equal(1, report.NotConfirmedCount);
 
+            // El archivo original debe permanecer intacto.
             Assert.True(File.Exists(filePath));
 
-            // Sin confirmación no debe generarse ningún evento de eliminación.
-            Assert.False(File.Exists(auditLog.LogFilePath));
+            // Debe existir el registro de auditoría.
+            Assert.True(File.Exists(auditLog.LogFilePath));
+
+            // Debe registrarse un único evento ItemResult.
+            string[] auditLines =
+                await File.ReadAllLinesAsync(auditLog.LogFilePath);
+
+            Assert.Single(auditLines);
+
+            Assert.Contains(
+                "\"eventType\":\"ItemResult\"",
+                auditLines[0]
+            );
+
+            Assert.Contains(
+                "\"status\":\"NotConfirmed\"",
+                auditLines[0]
+            );
+
         }
         finally
         {

@@ -437,6 +437,236 @@
                     </Grid>
                 </Border>
 
+
+                <!-- HISTORIAL DE LIMPIEZAS -->
+                <Border Style="{StaticResource CardStyle}"
+                        Margin="0,0,0,18">
+
+                    <StackPanel>
+
+                        <!-- ENCABEZADO -->
+                        <Grid Margin="0,0,0,16">
+
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+
+                            <StackPanel>
+                                <TextBlock Text="Historial de limpiezas"
+                                        FontSize="20"
+                                        FontWeight="Bold"
+                                        Foreground="#172033"/>
+
+                                <TextBlock Text="Consultá las operaciones anteriores y sus resultados."
+                                        FontSize="12"
+                                        Foreground="#718096"
+                                        Margin="0,5,0,0"/>
+                            </StackPanel>
+
+                            <Button x:Name="RefreshHistoryButton"
+                                    Grid.Column="1"
+                                    Content="Actualizar historial"
+                                    Style="{StaticResource PrimaryButtonStyle}"
+                                    VerticalAlignment="Center"
+                                    Click="RefreshHistoryButton_Click"/>
+
+                        </Grid>
+
+                        <!-- ESTADÍSTICAS -->
+                        <UniformGrid Columns="4"
+                                    Margin="0,0,0,16">
+
+                            <Border Style="{StaticResource CardStyle}"
+                                    Margin="0,0,8,0">
+
+                                <StackPanel>
+                                    <TextBlock Text="OPERACIONES"
+                                            FontSize="10"
+                                            FontWeight="SemiBold"
+                                            Foreground="#718096"/>
+
+                                    <TextBlock x:Name="HistoryOperationsCountText"
+                                            Text="0"
+                                            FontSize="25"
+                                            FontWeight="Bold"
+                                            Foreground="#172033"
+                                            Margin="0,8,0,0"/>
+                                </StackPanel>
+
+                            </Border>
+
+                            <Border Style="{StaticResource CardStyle}"
+                                    Margin="0,0,8,0">
+
+                                <StackPanel>
+                                    <TextBlock Text="ARCHIVOS ELIMINADOS"
+                                            FontSize="10"
+                                            FontWeight="SemiBold"
+                                            Foreground="#15803D"/>
+
+                                    <TextBlock x:Name="HistoryDeletedCountText"
+                                            Text="0"
+                                            FontSize="25"
+                                            FontWeight="Bold"
+                                            Foreground="#15803D"
+                                            Margin="0,8,0,0"/>
+                                </StackPanel>
+
+                            </Border>
+
+                            <Border Style="{StaticResource CardStyle}"
+                                    Margin="0,0,8,0">
+
+                                <StackPanel>
+                                    <TextBlock Text="TAMAÑO ELIMINADO"
+                                            FontSize="10"
+                                            FontWeight="SemiBold"
+                                            Foreground="#2563EB"/>
+
+                                    <TextBlock x:Name="HistoryDeletedSizeText"
+                                            Text="0 B"
+                                            FontSize="25"
+                                            FontWeight="Bold"
+                                            Foreground="#2563EB"
+                                            Margin="0,8,0,0"/>
+                                </StackPanel>
+
+                            </Border>
+
+                            <Border Style="{StaticResource CardStyle}">
+
+                                <StackPanel>
+                                    <TextBlock Text="OPERACIONES CON AVISOS"
+                                            FontSize="10"
+                                            FontWeight="SemiBold"
+                                            Foreground="#B45309"/>
+
+                                    <TextBlock x:Name="HistoryWarningCountText"
+                                            Text="0"
+                                            FontSize="25"
+                                            FontWeight="Bold"
+                                            Foreground="#B45309"
+                                            Margin="0,8,0,0"/>
+                                </StackPanel>
+
+                            </Border>
+
+                        </UniformGrid>
+
+                        <!-- ESTADO -->
+                        <TextBlock x:Name="HistoryStatusText"
+                                Text="Cargando historial..."
+                                Foreground="#718096"
+                                FontSize="12"
+                                Margin="0,0,0,12"
+                                TextWrapping="Wrap"/>
+
+                        <!-- TABLA DE OPERACIONES -->
+                        <TextBlock Text="Operaciones anteriores"
+                                FontSize="15"
+                                FontWeight="Bold"
+                                Foreground="#172033"
+                                Margin="0,0,0,10"/>
+
+                        <ListView x:Name="HistoryListView"
+                                Height="190"
+                                SelectionMode="Single"
+                                SelectionChanged="HistoryListView_SelectionChanged"
+                                BorderThickness="0"
+                                Background="White">
+
+                            <ListView.View>
+                                <GridView>
+
+                                    <GridViewColumn Header="Fecha"
+                                                    DisplayMemberBinding="{Binding StartedAt}"
+                                                    Width="150"/>
+
+                                    <GridViewColumn Header="Archivos"
+                                                    DisplayMemberBinding="{Binding TotalFiles}"
+                                                    Width="90"/>
+
+                                    <GridViewColumn Header="Eliminados"
+                                                    DisplayMemberBinding="{Binding DeletedFiles}"
+                                                    Width="100"/>
+
+                                    <GridViewColumn Header="Tamaño"
+                                                    DisplayMemberBinding="{Binding DeletedSize}"
+                                                    Width="120"/>
+
+                                    <GridViewColumn Header="Rechazados"
+                                                    DisplayMemberBinding="{Binding RejectedFiles}"
+                                                    Width="100"/>
+
+                                    <GridViewColumn Header="Resultado"
+                                                    DisplayMemberBinding="{Binding Status}"
+                                                    Width="150"/>
+
+                                </GridView>
+                            </ListView.View>
+
+                        </ListView>
+
+                        <!-- DETALLE -->
+                        <TextBlock x:Name="HistoryDetailsTitleText"
+                                Text="Seleccioná una operación para consultar sus archivos."
+                                FontSize="15"
+                                FontWeight="Bold"
+                                Foreground="#172033"
+                                Margin="0,20,0,10"/>
+
+                        <ListView x:Name="HistoryItemsListView"
+                                Height="190"
+                                BorderThickness="0"
+                                Background="White">
+
+                            <ListView.View>
+                                <GridView>
+
+                                    <GridViewColumn Header="Archivo"
+                                                    DisplayMemberBinding="{Binding FileName}"
+                                                    Width="150"/>
+
+                                    <GridViewColumn Header="Estado"
+                                                    DisplayMemberBinding="{Binding Status}"
+                                                    Width="120"/>
+
+                                    <GridViewColumn Header="Tamaño"
+                                                    DisplayMemberBinding="{Binding Size}"
+                                                    Width="100"/>
+
+                                    <GridViewColumn Header="Fecha"
+                                                    DisplayMemberBinding="{Binding Timestamp}"
+                                                    Width="140"/>
+
+                                    <GridViewColumn Header="Motivo"
+                                                    DisplayMemberBinding="{Binding Message}"
+                                                    Width="250"/>
+
+                                    <GridViewColumn Header="Ruta completa"
+                                                    Width="300">
+
+                                        <GridViewColumn.CellTemplate>
+                                            <DataTemplate>
+                                                <TextBlock Text="{Binding FullPath}"
+                                                        ToolTip="{Binding FullPath}"
+                                                        TextTrimming="CharacterEllipsis"/>
+                                            </DataTemplate>
+                                        </GridViewColumn.CellTemplate>
+
+                                    </GridViewColumn>
+
+                                </GridView>
+                            </ListView.View>
+
+                        </ListView>
+
+                    </StackPanel>
+
+                </Border>
+
+
                 <!-- PIE -->
                 <TextBlock Text="TempCleaner | Windows Cleanup Utility"
                            HorizontalAlignment="Center"

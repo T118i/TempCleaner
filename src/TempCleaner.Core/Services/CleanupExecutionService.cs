@@ -53,33 +53,45 @@ public sealed class CleanupExecutionService
 
             if (!isPotentialCandidate || !passedValidation)
             {
-                results.Add(CreateResult(
+                var rejectedResult = CreateResult(
                     item,
                     CleanupExecutionStatus.Rejected,
                     "El archivo no superó las condiciones de autorización."
-                ));
+                );
+
+                results.Add(
+                    AppendItemResult(operationId, rejectedResult)
+                );
 
                 continue;
             }
 
             if (!userConfirmed)
             {
-                results.Add(CreateResult(
+                var notConfirmedResult = CreateResult(
                     item,
                     CleanupExecutionStatus.NotConfirmed,
                     "El usuario no confirmó la operación."
-                ));
+                );
+
+                results.Add(
+                    AppendItemResult(operationId, notConfirmedResult)
+                );
 
                 continue;
             }
 
             if (cancellationToken.IsCancellationRequested)
             {
-                results.Add(CreateResult(
+                var cancelledResult = CreateResult(
                     item,
                     CleanupExecutionStatus.Cancelled,
                     "La operación fue cancelada."
-                ));
+                );
+
+                results.Add(
+                    AppendItemResult(operationId, cancelledResult)
+                );
 
                 continue;
             }
@@ -103,12 +115,16 @@ public sealed class CleanupExecutionService
             catch (Exception ex)
             {
                 // Fail closed: no se llama a la estrategia de eliminación.
-                results.Add(CreateResult(
+                var failedResult = CreateResult(
                     item,
                     CleanupExecutionStatus.Failed,
                     $"No se pudo registrar la intención de eliminación. " +
                     $"No se intentó eliminar el archivo. Detalle: {ex.Message}"
-                ));
+                );
+
+                results.Add(
+                    AppendItemResult(operationId, failedResult)
+                );
 
                 continue;
             }
@@ -172,6 +188,42 @@ public sealed class CleanupExecutionService
         }
 
         return new CleanupExecutionReport(results);
+    }
+
+    private CleanupExecutionItemResult AppendItemResult(
+        Guid operationId,
+        CleanupExecutionItemResult result)
+    {
+        var auditRecord = new CleanupAuditRecord(
+            operationId,
+            DateTime.UtcNow,
+            CleanupAuditEventType.ItemResult,
+            result.FileName,
+            result.FullPath,
+            result.SizeBytes,
+            result.Status,
+            result.Message
+        );
+
+        try
+        {
+            _auditLog.Append(auditRecord);
+
+            return result;
+        }
+        catch (Exception ex)
+        {
+            // La operación no debe cambiar de estado
+            // porque haya fallado el registro de auditoría.
+
+            return result with
+            {
+                Message =
+                    $"{result.Message} " +
+                    $"ADVERTENCIA: no se pudo guardar el resultado " +
+                    $"en el registro de auditoría: {ex.Message}"
+            };
+        }
     }
 
     private static CleanupExecutionItemResult CreateResult(

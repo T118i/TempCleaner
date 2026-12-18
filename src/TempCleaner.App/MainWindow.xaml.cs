@@ -18,6 +18,7 @@ public partial class MainWindow : Window
     private readonly CleanupPlanService _planService;
     private readonly CleanupExecutionService _executionService;
     private readonly DemoCleanupLocationProvider _demoLocationProvider;
+    private readonly CleanupHistoryService _historyService;
 
     public MainWindow()
     {
@@ -47,14 +48,183 @@ public partial class MainWindow : Window
 
         var auditLog = new JsonLinesCleanupAuditLog();
 
+        // El lector utilizará exactamente la misma carpeta
+        // donde se guardan los registros de auditoría.
+        string? auditDirectory =
+            Path.GetDirectoryName(auditLog.LogFilePath);
+
+        var auditReader = new JsonLinesCleanupAuditReader(
+            auditDirectory
+        );
+
+        _historyService = new CleanupHistoryService(
+            auditReader
+        );
+
         _executionService = new CleanupExecutionService(
             new WindowsFileDeletionStrategy(locationProvider),
             auditLog
         );
 
         RefreshDrives();
+        RefreshHistory();
+
         Closed += (_, _) => _demoLocationProvider.Dispose();
     }
+
+
+    // HISTORIAL DE LIMPIEZAS
+
+    private void RefreshHistoryButton_Click(
+        object sender,
+        RoutedEventArgs e)
+    {
+        RefreshHistory();
+    }
+
+    private void RefreshHistory()
+    {
+        try
+        {
+            IReadOnlyList<CleanupHistoryEntry> history =
+                _historyService.GetHistory();
+
+            var rows = history
+                .Select(entry => new HistoryEntryRow(
+                    entry,
+                    entry.StartedAtUtc
+                        .ToLocalTime()
+                        .ToString("g"),
+                    entry.TotalFileCount.ToString("N0"),
+                    entry.DeletedCount.ToString("N0"),
+                    FormatBytes(entry.DeletedBytes),
+                    entry.RejectedCount.ToString("N0"),
+                    GetHistoryStatusLabel(entry)
+                ))
+                .ToList();
+
+            HistoryListView.ItemsSource = rows;
+
+            // ESTADÍSTICAS GENERALES
+            HistoryOperationsCountText.Text =
+                history.Count.ToString("N0");
+
+            HistoryDeletedCountText.Text =
+                history.Sum(entry => entry.DeletedCount).ToString("N0");
+
+            HistoryDeletedSizeText.Text =
+                FormatBytes(history.Sum(entry => entry.DeletedBytes));
+
+            HistoryWarningCountText.Text =
+                history.Count(entry =>
+                    entry.HasWarnings ||
+                    entry.NotConfirmedCount > 0
+                ).ToString("N0");
+
+            HistoryItemsListView.ItemsSource =
+                Array.Empty<HistoryItemRow>();
+
+            HistoryDetailsTitleText.Text =
+                "Seleccioná una operación para consultar sus archivos.";
+
+            HistoryStatusText.Text = history.Count == 0
+                ? "Todavía no hay operaciones registradas."
+                : $"Se cargaron {history.Count:N0} operaciones del historial.";
+
+            // Seleccionar automáticamente la operación más reciente.
+            if (rows.Count > 0)
+            {
+                HistoryListView.SelectedIndex = 0;
+            }
+        }
+        catch (Exception ex)
+        {
+            HistoryListView.ItemsSource =
+                Array.Empty<HistoryEntryRow>();
+
+            HistoryItemsListView.ItemsSource =
+                Array.Empty<HistoryItemRow>();
+
+            HistoryOperationsCountText.Text = "—";
+            HistoryDeletedCountText.Text = "—";
+            HistoryDeletedSizeText.Text = "—";
+            HistoryWarningCountText.Text = "—";
+
+            HistoryStatusText.Text =
+                $"No se pudo cargar el historial: {ex.Message}";
+
+            HistoryDetailsTitleText.Text =
+                "No hay detalles disponibles.";
+        }
+    }
+
+    private void HistoryListView_SelectionChanged(
+        object sender,
+        SelectionChangedEventArgs e)
+    {
+        if (HistoryListView.SelectedItem is not HistoryEntryRow selected)
+        {
+            return;
+        }
+
+        CleanupHistoryEntry entry = selected.Entry;
+
+        HistoryDetailsTitleText.Text =
+            $"Archivos de la operación: {entry.StartedAtUtc.ToLocalTime():g}";
+
+        var details = entry.Items
+            .Select(item => new HistoryItemRow(
+                item.FileName,
+                GetHistoryItemStatusLabel(item),
+                FormatBytes(item.SizeBytes),
+                item.TimestampUtc.ToLocalTime().ToString("g"),
+                item.Message,
+                item.FullPath
+            ))
+            .ToList();
+
+        HistoryItemsListView.ItemsSource = details;
+    }
+
+    private static string GetHistoryStatusLabel(
+        CleanupHistoryEntry entry)
+    {
+        if (entry.IncompleteCount > 0)
+            return "Incompleta";
+
+        if (entry.FailedCount > 0)
+            return "Con errores";
+
+        if (entry.RejectedCount > 0 ||
+            entry.CancelledCount > 0 ||
+            entry.NotConfirmedCount > 0)
+        {
+            return "Con advertencias";
+        }
+
+        if (entry.DeletedCount > 0)
+            return "Completada";
+
+        return "Sin eliminaciones";
+    }
+
+    private static string GetHistoryItemStatusLabel(
+        CleanupHistoryItem item)
+    {
+        if (item.IsIncomplete)
+            return "Incompleto";
+
+        return item.Status switch
+        {
+            CleanupExecutionStatus.Deleted => "Eliminado",
+            CleanupExecutionStatus.Rejected => "Rechazado",
+            CleanupExecutionStatus.Failed => "Error",
+            CleanupExecutionStatus.NotConfirmed => "No confirmado",
+            CleanupExecutionStatus.Cancelled => "Cancelado",
+            _ => "Desconocido"
+        };
+    }
+
 
     // DETECTAR UNIDADES
     private void RefreshDrives()
@@ -456,6 +626,9 @@ public partial class MainWindow : Window
                     userConfirmed: true
                 );
 
+            // Actualizar el historial después de registrar la operación.
+            RefreshHistory();
+
             ApplyExecutionResults(
                 report,
                 selectedRows.Select(row => row.FullPath)
@@ -648,6 +821,7 @@ public partial class MainWindow : Window
         ValidateSelectedButton.IsEnabled = false;
         SimulateCleanupButton.IsEnabled = false;
         CleanSelectedButton.IsEnabled = false;
+        RefreshHistoryButton.IsEnabled = !isBusy;
 
         if (isBusy)
         {
@@ -767,5 +941,26 @@ public partial class MainWindow : Window
         long SizeBytes,
         string Size,
         string Modified
+    );
+
+    // MODELOS VISUALES DEL HISTORIAL
+
+    private sealed record HistoryEntryRow(
+        CleanupHistoryEntry Entry,
+        string StartedAt,
+        string TotalFiles,
+        string DeletedFiles,
+        string DeletedSize,
+        string RejectedFiles,
+        string Status
+    );
+
+    private sealed record HistoryItemRow(
+        string FileName,
+        string Status,
+        string Size,
+        string Timestamp,
+        string Message,
+        string FullPath
     );
 }
