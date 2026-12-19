@@ -1,4 +1,4 @@
-
+﻿
 <Window x:Class="TempCleaner.App.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -307,17 +307,38 @@
                             </StackPanel>
 
                             <StackPanel Grid.Column="1"
-                                        MinWidth="120">
-                                <TextBlock Text="UNIDAD"
-                                           FontSize="10"
-                                           FontWeight="SemiBold"
-                                           Foreground="#718096"
-                                           Margin="0,0,0,5"/>
+                                        Orientation="Horizontal"
+                                        VerticalAlignment="Top">
+                                <StackPanel MinWidth="120"
+                                            Margin="0,0,10,0">
+                                    <TextBlock Text="UNIDAD"
+                                               FontSize="10"
+                                               FontWeight="SemiBold"
+                                               Foreground="#718096"
+                                               Margin="0,0,0,5"/>
 
-                                <ComboBox x:Name="StorageDriveComboBox"
-                                          MinWidth="120"
-                                          Padding="8,6"
-                                          SelectionChanged="StorageDriveComboBox_SelectionChanged"/>
+                                    <ComboBox x:Name="StorageDriveComboBox"
+                                              MinWidth="120"
+                                              Padding="8,6"
+                                              SelectionChanged="StorageDriveComboBox_SelectionChanged"/>
+                                </StackPanel>
+
+                                <StackPanel MinWidth="135">
+                                    <TextBlock Text="VISTA"
+                                               FontSize="10"
+                                               FontWeight="SemiBold"
+                                               Foreground="#718096"
+                                               Margin="0,0,0,5"/>
+
+                                    <ComboBox x:Name="StorageChartModeComboBox"
+                                              MinWidth="135"
+                                              Padding="8,6"
+                                              SelectedIndex="0"
+                                              SelectionChanged="StorageChartModeComboBox_SelectionChanged">
+                                        <ComboBoxItem Content="Gigabytes (GB)"/>
+                                        <ComboBoxItem Content="Porcentaje (%)"/>
+                                    </ComboBox>
+                                </StackPanel>
                             </StackPanel>
                         </Grid>
 

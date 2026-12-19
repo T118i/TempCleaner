@@ -358,6 +358,14 @@ public partial class MainWindow : Window
         RenderStorageChart();
     }
 
+    private void StorageChartModeComboBox_SelectionChanged(
+        object sender,
+        SelectionChangedEventArgs e)
+    {
+        if (IsLoaded)
+            RenderStorageChart();
+    }
+
     private void StorageChartCanvas_SizeChanged(
         object sender,
         SizeChangedEventArgs e)
@@ -500,13 +508,41 @@ public partial class MainWindow : Window
             return;
 
         const double bytesPerGigabyte = 1024d * 1024d * 1024d;
+        bool showPercentages = StorageChartModeComboBox.SelectedIndex == 1;
 
-        double largestCapacityGb = snapshots.Max(
-            snapshot => snapshot.TotalBytes / bytesPerGigabyte);
+        double maxAxisValue;
+        string axisUnit;
 
-        double maxGigabytes = Math.Ceiling(largestCapacityGb / 10d) * 10d;
-        if (maxGigabytes <= 0)
-            maxGigabytes = 10d;
+        if (showPercentages)
+        {
+            maxAxisValue = 100d;
+            axisUnit = "%";
+        }
+        else
+        {
+            double largestCapacityGb = snapshots.Max(
+                snapshot => snapshot.TotalBytes / bytesPerGigabyte);
+
+            maxAxisValue = Math.Ceiling(largestCapacityGb / 10d) * 10d;
+            if (maxAxisValue <= 0)
+                maxAxisValue = 10d;
+
+            axisUnit = "GB";
+        }
+
+        double GetUsedValue(DriveStorageSnapshot snapshot)
+        {
+            return showPercentages
+                ? snapshot.UsagePercent
+                : snapshot.UsedBytes / bytesPerGigabyte;
+        }
+
+        double GetFreeValue(DriveStorageSnapshot snapshot)
+        {
+            return showPercentages
+                ? Math.Clamp(100d - snapshot.UsagePercent, 0d, 100d)
+                : snapshot.FreeBytes / bytesPerGigabyte;
+        }
 
         double PlotX(int index)
         {
@@ -515,10 +551,9 @@ public partial class MainWindow : Window
                 : leftMargin + index * plotWidth / (snapshots.Count - 1d);
         }
 
-        double PlotY(long bytes)
+        double PlotY(double value)
         {
-            double gigabytes = bytes / bytesPerGigabyte;
-            double normalized = Math.Clamp(gigabytes / maxGigabytes, 0d, 1d);
+            double normalized = Math.Clamp(value / maxAxisValue, 0d, 1d);
             return topMargin + plotHeight * (1d - normalized);
         }
 
@@ -526,7 +561,7 @@ public partial class MainWindow : Window
         for (int tick = 0; tick <= 4; tick++)
         {
             double y = topMargin + plotHeight * tick / 4d;
-            double labelValue = maxGigabytes * (4 - tick) / 4d;
+            double labelValue = maxAxisValue * (4 - tick) / 4d;
 
             AddChartLine(
                 StorageChartCanvas,
@@ -539,7 +574,7 @@ public partial class MainWindow : Window
 
             AddChartText(
                 StorageChartCanvas,
-                $"{labelValue:0.#} GB",
+                $"{labelValue:0.#} {axisUnit}",
                 5,
                 y - 9,
                 11,
@@ -575,8 +610,8 @@ public partial class MainWindow : Window
             DriveStorageSnapshot snapshot = snapshots[index];
             double x = PlotX(index);
 
-            usedPoints.Add(new Point(x, PlotY(snapshot.UsedBytes)));
-            freePoints.Add(new Point(x, PlotY(snapshot.FreeBytes)));
+            usedPoints.Add(new Point(x, PlotY(GetUsedValue(snapshot))));
+            freePoints.Add(new Point(x, PlotY(GetFreeValue(snapshot))));
         }
 
         var usedLine = new Polyline
