@@ -24,6 +24,7 @@ public partial class MainWindow : Window
     private readonly DriveStorageCaptureService _driveStorageCaptureService;
     private readonly DriveStorageHistoryService _driveStorageHistoryService;
     private readonly DriveStorageAlertService _driveStorageAlertService;
+    private readonly DriveStorageTrendService _driveStorageTrendService;
     private readonly DispatcherTimer _driveStorageTimer;
 
     public MainWindow()
@@ -86,6 +87,7 @@ public partial class MainWindow : Window
         );
 
         _driveStorageAlertService = new DriveStorageAlertService();
+        _driveStorageTrendService = new DriveStorageTrendService();
 
         // El temporizador se ejecuta en el hilo de la interfaz WPF.
         _driveStorageTimer = new DispatcherTimer
@@ -454,6 +456,14 @@ public partial class MainWindow : Window
             RenderStorageChart();
     }
 
+    private void StorageRangeComboBox_SelectionChanged(
+        object sender,
+        SelectionChangedEventArgs e)
+    {
+        if (IsLoaded)
+            RenderStorageChart();
+    }
+
     private void StorageChartCanvas_SizeChanged(
         object sender,
         SizeChangedEventArgs e)
@@ -527,6 +537,10 @@ public partial class MainWindow : Window
 
         if (StorageDriveComboBox.SelectedItem is not string selectedDrive)
         {
+            StorageTrendSummaryText.Text = "Seleccioná una unidad.";
+            StorageTrendSummaryText.Foreground = Brushes.SlateGray;
+            StorageTrendDetailText.Text =
+                "La tendencia aparecerá cuando haya una unidad seleccionada.";
             DrawEmptyStorageChart(
                 "Seleccioná una unidad para consultar su historial.");
             return;
@@ -534,33 +548,36 @@ public partial class MainWindow : Window
 
         try
         {
-            IReadOnlyList<DriveStorageSnapshot> snapshots =
-                _driveStorageHistoryService.GetHistoryForDrive(selectedDrive);
+            (DateTime fromUtc, DateTime toUtc, string periodLabel, bool allHistory) =
+                GetSelectedStoragePeriod();
+
+            IReadOnlyList<DriveStorageSnapshot> snapshots = allHistory
+                ? _driveStorageHistoryService.GetHistoryForDrive(selectedDrive)
+                : _driveStorageHistoryService.GetHistoryForDrive(
+                    selectedDrive,
+                    fromUtc,
+                    toUtc);
 
             if (snapshots.Count == 0)
             {
                 StorageChartStatusText.Text =
-                    $"{selectedDrive} · No hay mediciones registradas.";
+                    $"{selectedDrive} · No hay mediciones en {periodLabel}.";
 
+                UpdateStorageTrendSummary(Array.Empty<DriveStorageSnapshot>(), periodLabel);
                 DrawEmptyStorageChart(
-                    "Todavía no hay datos para esta unidad.");
+                    "No hay datos para la unidad y el período seleccionados.");
                 return;
             }
 
             DriveStorageSnapshot latest = snapshots[^1];
 
             StorageChartStatusText.Text =
-                $"{selectedDrive} · {snapshots.Count:N0} mediciones · " +
+                $"{selectedDrive} · {snapshots.Count:N0} mediciones · {periodLabel} · " +
                 $"Última captura: {latest.CapturedAtUtc.ToLocalTime():dd/MM/yyyy HH:mm} · " +
                 $"{latest.UsagePercent:0.0}% ocupado · " +
                 $"{FormatBytes(latest.FreeBytes)} libres.";
 
-            if (snapshots.Count == 1)
-            {
-                StorageChartStatusText.Text +=
-                    " Se necesita otra captura para mostrar la evolución.";
-            }
-
+            UpdateStorageTrendSummary(snapshots, periodLabel);
             DrawStorageChart(snapshots);
         }
         catch (Exception ex)
@@ -571,6 +588,85 @@ public partial class MainWindow : Window
             DrawEmptyStorageChart(
                 "Ocurrió un error al preparar el gráfico.");
         }
+    }
+
+    private (DateTime FromUtc, DateTime ToUtc, string Label, bool AllHistory)
+        GetSelectedStoragePeriod()
+    {
+        DateTime toUtc = DateTime.UtcNow;
+        string? selectedTag =
+            (StorageRangeComboBox.SelectedItem as ComboBoxItem)?.Tag?.ToString();
+
+        return selectedTag switch
+        {
+            "24h" => (toUtc.AddHours(-24), toUtc, "las últimas 24 horas", false),
+            "7d" => (toUtc.AddDays(-7), toUtc, "los últimos 7 días", false),
+            "all" => (DateTime.SpecifyKind(DateTime.MinValue, DateTimeKind.Utc),
+                      toUtc, "todo el historial", true),
+            _ => (toUtc.AddDays(-30), toUtc, "los últimos 30 días", false)
+        };
+    }
+
+    private void UpdateStorageTrendSummary(
+        IReadOnlyList<DriveStorageSnapshot> snapshots,
+        string periodLabel)
+    {
+        if (snapshots.Count == 0)
+        {
+            StorageTrendSummaryText.Text = "Sin mediciones disponibles.";
+            StorageTrendSummaryText.Foreground = Brushes.SlateGray;
+            StorageTrendDetailText.Text =
+                $"No hay datos para calcular una tendencia en {periodLabel}. " +
+                "Probá con un período más amplio.";
+            return;
+        }
+
+        DriveStorageTrend trend = _driveStorageTrendService.Analyze(snapshots);
+
+        if (!trend.HasEnoughData)
+        {
+            StorageTrendSummaryText.Text = "Datos insuficientes para calcular la tendencia.";
+            StorageTrendSummaryText.Foreground = Brushes.SlateGray;
+            StorageTrendDetailText.Text =
+                $"Hay {trend.SamplesCount:N0} medición en {periodLabel}. " +
+                "Se necesitan al menos dos mediciones.";
+            return;
+        }
+
+        string directionLabel = trend.Direction switch
+        {
+            DriveStorageTrendDirection.Increasing => "La ocupación está aumentando",
+            DriveStorageTrendDirection.Decreasing => "La ocupación está disminuyendo",
+            DriveStorageTrendDirection.Stable => "La ocupación se mantiene estable",
+            _ => "Tendencia no disponible"
+        };
+
+        StorageTrendSummaryText.Text = directionLabel;
+        StorageTrendSummaryText.Foreground = trend.Direction switch
+        {
+            DriveStorageTrendDirection.Increasing => Brushes.DarkOrange,
+            DriveStorageTrendDirection.Decreasing => Brushes.ForestGreen,
+            DriveStorageTrendDirection.Stable => Brushes.SlateGray,
+            _ => Brushes.SlateGray
+        };
+
+        string signedPercentagePoints =
+            $"{trend.UsagePercentagePointChange:+0.0;-0.0;0.0} puntos porcentuales";
+
+        StorageTrendDetailText.Text =
+            $"Ocupación: {trend.StartUsagePercent:0.0}% → {trend.EndUsagePercent:0.0}% " +
+            $"({signedPercentagePoints}). " +
+            $"Espacio ocupado: {FormatSignedBytes(trend.UsedBytesChange)} · " +
+            $"Espacio libre: {FormatSignedBytes(trend.FreeBytesChange)}.";
+    }
+
+    private static string FormatSignedBytes(long bytes)
+    {
+        if (bytes == 0)
+            return "0 B";
+
+        string sign = bytes > 0 ? "+" : "−";
+        return sign + FormatBytes(Math.Abs(bytes));
     }
 
     private void DrawStorageChart(

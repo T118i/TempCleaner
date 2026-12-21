@@ -391,7 +391,8 @@
                                               SelectionChanged="StorageDriveComboBox_SelectionChanged"/>
                                 </StackPanel>
 
-                                <StackPanel MinWidth="135">
+                                <StackPanel MinWidth="135"
+                                            Margin="0,0,10,0">
                                     <TextBlock Text="VISTA"
                                                FontSize="10"
                                                FontWeight="SemiBold"
@@ -405,6 +406,25 @@
                                               SelectionChanged="StorageChartModeComboBox_SelectionChanged">
                                         <ComboBoxItem Content="Gigabytes (GB)"/>
                                         <ComboBoxItem Content="Porcentaje (%)"/>
+                                    </ComboBox>
+                                </StackPanel>
+
+                                <StackPanel MinWidth="155">
+                                    <TextBlock Text="PERÍODO"
+                                               FontSize="10"
+                                               FontWeight="SemiBold"
+                                               Foreground="#718096"
+                                               Margin="0,0,0,5"/>
+
+                                    <ComboBox x:Name="StorageRangeComboBox"
+                                              MinWidth="155"
+                                              Padding="8,6"
+                                              SelectedIndex="2"
+                                              SelectionChanged="StorageRangeComboBox_SelectionChanged">
+                                        <ComboBoxItem Content="Últimas 24 horas" Tag="24h"/>
+                                        <ComboBoxItem Content="Últimos 7 días" Tag="7d"/>
+                                        <ComboBoxItem Content="Últimos 30 días" Tag="30d"/>
+                                        <ComboBoxItem Content="Todo el historial" Tag="all"/>
                                     </ComboBox>
                                 </StackPanel>
                             </StackPanel>
@@ -421,6 +441,33 @@
                                     Background="White"
                                     ClipToBounds="True"
                                     SizeChanged="StorageChartCanvas_SizeChanged"/>
+                        </Border>
+
+                        <Border Background="#F8FAFC"
+                                BorderBrush="#E5EAF1"
+                                BorderThickness="1"
+                                CornerRadius="10"
+                                Padding="14"
+                                Margin="0,12,0,0">
+                            <StackPanel>
+                                <TextBlock Text="Tendencia del período"
+                                           FontSize="12"
+                                           FontWeight="SemiBold"
+                                           Foreground="#475569"/>
+                                <TextBlock x:Name="StorageTrendSummaryText"
+                                           Text="Esperando mediciones..."
+                                           FontSize="14"
+                                           FontWeight="Bold"
+                                           Foreground="#64748B"
+                                           Margin="0,6,0,0"
+                                           TextWrapping="Wrap"/>
+                                <TextBlock x:Name="StorageTrendDetailText"
+                                           Text="La variación se calculará con las mediciones disponibles en el período seleccionado."
+                                           FontSize="12"
+                                           Foreground="#64748B"
+                                           Margin="0,4,0,0"
+                                           TextWrapping="Wrap"/>
+                            </StackPanel>
                         </Border>
 
                         <TextBlock Text="Las mediciones se guardan automáticamente al iniciar, cada 15 minutos y al actualizar el análisis."

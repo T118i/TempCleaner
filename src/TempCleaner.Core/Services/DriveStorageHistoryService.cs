@@ -58,6 +58,54 @@ public sealed class DriveStorageHistoryService
             .AsReadOnly();
     }
 
+    public IReadOnlyList<DriveStorageSnapshot> GetHistoryForDrive(
+        string driveName,
+        DateTime fromUtc,
+        DateTime toUtc)
+    {
+        if (string.IsNullOrWhiteSpace(driveName))
+        {
+            throw new ArgumentException(
+                "El nombre de la unidad es obligatorio.",
+                nameof(driveName));
+        }
+
+        if (fromUtc.Kind != DateTimeKind.Utc)
+        {
+            throw new ArgumentException(
+                "La fecha inicial debe estar expresada en UTC.",
+                nameof(fromUtc));
+        }
+
+        if (toUtc.Kind != DateTimeKind.Utc)
+        {
+            throw new ArgumentException(
+                "La fecha final debe estar expresada en UTC.",
+                nameof(toUtc));
+        }
+
+        if (fromUtc > toUtc)
+        {
+            throw new ArgumentException(
+                "La fecha inicial no puede ser posterior a la fecha final.");
+        }
+
+        return _storageLog
+            .ReadAll()
+            .Where(snapshot =>
+                string.Equals(
+                    snapshot.DriveName,
+                    driveName.Trim(),
+                    StringComparison.OrdinalIgnoreCase))
+            .Where(snapshot =>
+                snapshot.CapturedAtUtc >= fromUtc &&
+                snapshot.CapturedAtUtc <= toUtc)
+            .OrderBy(snapshot => snapshot.CapturedAtUtc)
+            .ToList()
+            .AsReadOnly();
+    }
+
+
     // OBTENER LA ÚLTIMA MEDICIÓN DE CADA UNIDAD
     public IReadOnlyList<DriveStorageSnapshot> GetLatestSnapshots()
     {
