@@ -10,6 +10,16 @@ El proyecto está enfocado en la seguridad, la separación de responsabilidades,
 
 # 🇦🇷 Español
 
+## Capturas de pantalla
+
+### Vista principal
+
+![Vista principal de TempCleaner](docs/screenshots/dashboard.png)
+
+### Historial y tendencias de almacenamiento
+
+![Historial y tendencias de almacenamiento](docs/screenshots/storage-history.png)
+
 ## Características principales
 
 ### 1. Análisis de archivos temporales
@@ -168,6 +178,16 @@ TempCleaner is a Windows desktop application developed with C# and .NET 10.
 It is designed to analyze temporary files, evaluate cleanup operations, monitor disk usage, and track storage changes over time.
 
 The project focuses on safety, separation of concerns, data persistence, and automated testing.
+
+## Screenshots
+
+### Main Dashboard
+
+![TempCleaner main dashboard](docs/screenshots/dashboard.png)
+
+### Storage History and Trends
+
+![Storage history and trends](docs/screenshots/storage-history.png)
 
 ## Main Features
 
