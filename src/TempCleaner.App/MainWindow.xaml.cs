@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -23,6 +23,7 @@ public partial class MainWindow : Window
     private readonly CleanupHistoryService _historyService;
     private readonly DriveStorageCaptureService _driveStorageCaptureService;
     private readonly DriveStorageHistoryService _driveStorageHistoryService;
+    private readonly DriveStorageAlertService _driveStorageAlertService;
     private readonly DispatcherTimer _driveStorageTimer;
 
     public MainWindow()
@@ -84,6 +85,8 @@ public partial class MainWindow : Window
             driveStorageLog
         );
 
+        _driveStorageAlertService = new DriveStorageAlertService();
+
         // El temporizador se ejecuta en el hilo de la interfaz WPF.
         _driveStorageTimer = new DispatcherTimer
         {
@@ -94,6 +97,7 @@ public partial class MainWindow : Window
         RefreshDrives();
         CaptureDriveStorageSnapshots();
         RefreshStorageHistoryChart();
+        RefreshDriveStorageAlerts();
         RefreshHistory();
 
         Closed += (_, _) =>
@@ -324,6 +328,7 @@ public partial class MainWindow : Window
         CaptureDriveStorageSnapshots();
         RefreshDrives();
         RefreshStorageHistoryChart();
+        RefreshDriveStorageAlerts();
     }
 
     private void CaptureDriveStorageSnapshots()
@@ -344,6 +349,89 @@ public partial class MainWindow : Window
             // Se deja constancia en la salida de depuración para poder diagnosticarlo.
             Debug.WriteLine(
                 $"TempCleaner: no se pudo guardar el historial de almacenamiento: {ex}"
+            );
+        }
+    }
+
+
+    private void RefreshDriveStorageAlerts()
+    {
+        try
+        {
+            IReadOnlyList<DriveStorageSnapshot> latestSnapshots =
+                _driveStorageHistoryService.GetLatestSnapshots();
+
+            if (latestSnapshots.Count == 0)
+            {
+                StorageAlertsSummaryText.Text =
+                    "Todavía no hay mediciones disponibles para evaluar las unidades.";
+                StorageAlertsSummaryText.Foreground = Brushes.SlateGray;
+                StorageAlertsItemsControl.ItemsSource =
+                    Array.Empty<DriveStorageAlertRow>();
+                StorageAlertsItemsControl.Visibility = Visibility.Collapsed;
+                return;
+            }
+
+            IReadOnlyList<DriveStorageAlert> alerts =
+                _driveStorageAlertService.Evaluate(latestSnapshots);
+
+            if (alerts.Count == 0)
+            {
+                StorageAlertsSummaryText.Text =
+                    $"Sin alertas. Las {latestSnapshots.Count:N0} unidades " +
+                    "están por debajo del umbral de advertencia (75 %).";
+                StorageAlertsSummaryText.Foreground = Brushes.ForestGreen;
+                StorageAlertsItemsControl.ItemsSource =
+                    Array.Empty<DriveStorageAlertRow>();
+                StorageAlertsItemsControl.Visibility = Visibility.Collapsed;
+                return;
+            }
+
+            int criticalCount = alerts.Count(
+                alert => alert.Level == DriveStorageAlertLevel.Critical);
+            int warningCount = alerts.Count(
+                alert => alert.Level == DriveStorageAlertLevel.Warning);
+
+            StorageAlertsSummaryText.Text = criticalCount > 0
+                ? $"Se detectaron {criticalCount:N0} alertas críticas y " +
+                  $"{warningCount:N0} advertencias. Revisá las unidades indicadas."
+                : $"Se detectaron {warningCount:N0} unidades en estado de advertencia.";
+
+            StorageAlertsSummaryText.Foreground = criticalCount > 0
+                ? Brushes.Firebrick
+                : Brushes.DarkOrange;
+
+            var rows = alerts.Select(alert =>
+            {
+                bool isCritical =
+                    alert.Level == DriveStorageAlertLevel.Critical;
+
+                return new DriveStorageAlertRow(
+                    alert.DriveName,
+                    isCritical ? "ESTADO CRÍTICO" : "ADVERTENCIA",
+                    $"{alert.UsagePercent:0.0}% ocupado",
+                    alert.Message,
+                    isCritical ? Brushes.Firebrick : Brushes.DarkOrange,
+                    isCritical ? Brushes.MistyRose : Brushes.LemonChiffon,
+                    isCritical ? Brushes.IndianRed : Brushes.Goldenrod
+                );
+            }).ToList();
+
+            StorageAlertsItemsControl.ItemsSource = rows;
+            StorageAlertsItemsControl.Visibility = Visibility.Visible;
+        }
+        catch (Exception ex)
+        {
+            StorageAlertsSummaryText.Text =
+                "No se pudo evaluar el estado de las unidades. " +
+                "Consultá la salida de depuración para más detalles.";
+            StorageAlertsSummaryText.Foreground = Brushes.Firebrick;
+            StorageAlertsItemsControl.ItemsSource =
+                Array.Empty<DriveStorageAlertRow>();
+            StorageAlertsItemsControl.Visibility = Visibility.Collapsed;
+
+            Debug.WriteLine(
+                $"TempCleaner: no se pudieron actualizar las alertas de almacenamiento: {ex}"
             );
         }
     }
@@ -854,6 +942,7 @@ public partial class MainWindow : Window
             RefreshDrives();
             CaptureDriveStorageSnapshots();
             RefreshStorageHistoryChart();
+            RefreshDriveStorageAlerts();
 
             // RESUMEN GENERAL
             FilesCountText.Text =
@@ -1478,6 +1567,17 @@ public partial class MainWindow : Window
         double UsagePercent,
         string UsageLabel,
         Brush UsageBrush
+    );
+
+    // MODELO VISUAL DE ALERTAS DE ALMACENAMIENTO
+    private sealed record DriveStorageAlertRow(
+        string DriveName,
+        string LevelLabel,
+        string UsageLabel,
+        string Message,
+        Brush AccentBrush,
+        Brush BackgroundBrush,
+        Brush BorderBrush
     );
 
     // MODELO DE ARCHIVOS
